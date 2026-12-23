@@ -28,6 +28,45 @@ describe('client snippets', () => {
     expect(shellQuote('C:\\a b\\c.yaml', 'win32')).toBe('"C:\\a b\\c.yaml"');
   });
 
+  it.each([
+    // Usual paths stay readable, a backslash is only special before a quote.
+    ['C:\\nodejs\\node.exe', 'C:\\nodejs\\node.exe'],
+    ['C:\\nodejs\\', 'C:\\nodejs\\'],
+    ['C:\\Program Files\\nodejs\\node.exe', '"C:\\Program Files\\nodejs\\node.exe"'],
+    ['C:\\R&D (x86)\\c.yaml', '"C:\\R&D (x86)\\c.yaml"'],
+    // A trailing backslash must not escape the closing quote.
+    ['C:\\my dir\\', '"C:\\my dir\\\\"'],
+    ['C:\\my dir\\\\', '"C:\\my dir\\\\\\\\"'],
+    // Quotes, with and without backslashes before them.
+    ['a "b" c', '"a ""b"" c"'],
+    ['a\\"b', '"a\\\\""b"'],
+    ['a\\\\"& calc', '"a\\\\\\\\""& calc"'],
+    // PowerShell expansion.
+    ['C:\\a$env\\c.yaml', '"C:\\a`$env\\c.yaml"'],
+    ['C:\\$(calc)\\c.yaml', '"C:\\`$(calc)\\c.yaml"'],
+    ['C:\\a`b', '"C:\\a``b"'],
+    ['C:\\a\u201d; calc; \u201c', '"C:\\a`\u201d; calc; `\u201c"'],
+    // The administrative share is literal in both shells.
+    ['\\\\host\\c$\\dir', '"\\\\host\\c$\\dir"'],
+    ['\\\\host\\c$', '"\\\\host\\c$"'],
+    // cmd expands %NAME%, the value has to stay one argument.
+    ['%USERPROFILE%\\c.yaml', '"%USERPROFILE%\\c.yaml"'],
+  ])('quotes %j for PowerShell and cmd', (arg, quoted) => {
+    expect(shellQuote(arg, 'win32')).toBe(quoted);
+  });
+
+  it('keeps the arguments after a Windows path with a trailing backslash apart', () => {
+    const launch = { command: 'C:\\my node\\', args: ['C:\\app\\index.js'] };
+    const options = { platform: 'win32' as const, launch, configPath: 'C:\\my dir\\c.yaml' };
+    const command = '"C:\\my node\\\\" C:\\app\\index.js --config "C:\\my dir\\c.yaml"';
+    expect(renderClientSnippet('claude-code', options).snippet).toBe(
+      `claude mcp add --transport stdio icloud -- ${command}`,
+    );
+    expect(renderClientSnippet('codex', options).notes).toEqual([
+      `Or run: codex mcp add icloud -- ${command}`,
+    ]);
+  });
+
   it('claude-desktop uses mcpServers and the per OS file', () => {
     const mac = renderClientSnippet('claude-desktop', { platform: 'darwin' });
     expect(mac.locations[0]).toBe(

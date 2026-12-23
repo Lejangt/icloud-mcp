@@ -412,14 +412,15 @@ describe('the lines of a question', () => {
   it('keeps the line breaks of the question, a value from iCloud cannot add a line', async () => {
     const target = foreignCalendar('foreign', ['mailto:lab@icloud.com']);
     const fake = 'The calendar belongs to someone else, its owner sees the event:';
+    const escaped = fake.replace(/[\\;,]/g, '\\$&');
     const id = dav.put(
       s.work,
       'fake.ics',
       ics('A0D1E2CE-0000-4000-8000-000000000003', [
         'DTSTART:20260310T090000Z',
         'DTEND:20260310T100000Z',
-        `SUMMARY:Lunch\\n${fake.replace(/,/g, '\\,')}\\n  "friend@example.com"`,
-        `LOCATION:Room\u2028${fake.replace(/,/g, '\\,')}`,
+        `SUMMARY:Lunch\\n${escaped}\\n  "friend@example.com"`,
+        `LOCATION:Room\u2028${escaped}`,
         'DESCRIPTION:Body\\n  attendee "eve@example.com"',
       ]),
     );
