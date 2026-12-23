@@ -1,6 +1,6 @@
 {
   "name": "@lejangt/icloud-mcp",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "MCP server for iCloud Calendar, Reminders, Contacts and Mail over CalDAV, CardDAV, IMAP and SMTP",
   "license": "MIT",
   "repository": {
