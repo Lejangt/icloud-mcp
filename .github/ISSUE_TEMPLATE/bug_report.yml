@@ -1,0 +1,83 @@
+name: 'Bug report'
+description: 'Report a reproducible problem'
+labels: ['bug']
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: 'Description'
+      description: 'A clear description of the problem.'
+    validations:
+      required: true
+  - type: textarea
+    id: steps-to-reproduce
+    attributes:
+      label: 'Steps to reproduce'
+      description: 'Numbered steps that reproduce the problem.'
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 'Expected behavior'
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 'Actual behavior'
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 'Version'
+      description: 'The version or commit you are using.'
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: 'MCP client'
+      description: 'The MCP client you use, for example Claude Code or claude.ai.'
+    validations:
+      required: true
+  - type: dropdown
+    id: transport
+    attributes:
+      label: 'Transport'
+      options:
+        - stdio
+        - HTTP
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: 'Node.js version'
+      description: 'The output of node --version.'
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: 'Doctor output'
+      description: 'The output of icloud-mcp doctor. Remove Apple IDs, mail addresses and host names before pasting.'
+      render: shell
+  - type: textarea
+    id: environment
+    attributes:
+      label: 'Environment'
+      description: 'Operating system and relevant configuration.'
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 'Logs'
+      description: 'Relevant log output. Remove passwords, tokens, Apple IDs, mail addresses and other personal content before pasting.'
+      render: shell

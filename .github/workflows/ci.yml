@@ -1,0 +1,177 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Every job states its own permissions. Nothing here needs more than read
+# access, and no job uses a secret.
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The job names "checks" and "gitleaks" are required status checks in the
+# ruleset of the main branch. Rename them only together with the ruleset.
+jobs:
+  checks:
+    name: checks
+    # Collects the result of every other job. Without always() a failed job
+    # would skip this one, and GitHub accepts a skipped required check.
+    if: ${{ always() }}
+    needs: [node, audit, docker, gitleaks]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require success of every job
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          # Only "success" counts. Skipped and cancelled jobs fail the check.
+          if ! jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$NEEDS" > /dev/null; then
+            echo "::error::At least one job did not succeed"
+            exit 1
+          fi
+
+  node:
+    name: Node ${{ matrix.node-version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        node-version: [22, 24]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+      # Same install as the release build, without dependency install scripts.
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm run lint
+      - name: Check formatting
+        run: npx --no-install prettier --check .
+      - run: npm test
+      - run: npm run generate -- --check
+      - run: npm run build
+
+  audit:
+    name: npm audit (runtime dependencies)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      # Reads package-lock.json only, nothing is installed. Fails on high or
+      # critical advisories in dependencies that ship with the package.
+      - run: npm audit --omit=dev --audit-level=high
+
+  docker:
+    name: Docker build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Builds the image without publishing it, so a broken Dockerfile fails
+      # here and not at the first release.
+      - name: Build image
+        run: docker build --tag icloud-mcp:ci .
+      - name: Start image
+        run: docker run --rm --network none icloud-mcp:ci --version
+
+  gitleaks:
+    name: gitleaks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      # Pinned by digest (multi-arch index of the v8.30.1 tag), so a re-pushed
+      # tag cannot change the scanner. Dependabot does not update this value.
+      GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history, a secret removed in a later commit is still leaked.
+          fetch-depth: 0
+          persist-credentials: false
+      # A pull request must not be able to weaken this required check through
+      # files it controls:
+      # - .gitleaks.toml: --config points to a fixed file with the default rules.
+      # - "gitleaks:allow" comments: --ignore-gitleaks-allow.
+      # - .gitleaksignore: the ignore path is an empty directory, and the copy in
+      #   the working tree is removed because gitleaks also reads that one.
+      # - .gitattributes: git log --text, otherwise "-diff" or "binary" hides
+      #   content as "Binary files differ".
+      # -m diffs merge commits against every parent. Without it, content that
+      # only appears in a merge commit is never scanned. --diff-merges=remerge
+      # is no replacement, it silently skips octopus merges.
+      # --diff-filter=tuxdb is the default of gitleaks.
+      - name: Scan full git history and working tree
+        run: |
+          set -euo pipefail
+          settings="$RUNNER_TEMP/gitleaks"
+          mkdir -p "$settings/no-ignore"
+          printf '[extend]\nuseDefault = true\n' > "$settings/config.toml"
+          rm -rf .gitleaksignore
+          expected="$(git rev-list --all --count)"
+
+          # Runs as the runner uid:gid so git in the container accepts the
+          # checkout. No network for the scan. Findings are always redacted.
+          scan() {
+            local mode="$1" log="$RUNNER_TEMP/gitleaks-$1.log" rc=0
+            shift
+            docker run --rm --network none \
+              --user "$(id -u):$(id -g)" \
+              -v "$GITHUB_WORKSPACE:/repo:ro" -v "$settings:/settings:ro" -w /repo \
+              "$GITLEAKS_IMAGE" \
+              "$mode" --redact --verbose --no-banner --no-color --exit-code 1 \
+              --config /settings/config.toml \
+              --ignore-gitleaks-allow \
+              --gitleaks-ignore-path /settings/no-ignore \
+              "$@" /repo > "$log" 2>&1 || rc=$?
+            cat "$log"
+            # gitleaks can report "no leaks found" with exit 0 although it could
+            # not read the repository. Any ERR line fails the check.
+            if grep -qE '(^| )ERR ' "$log"; then
+              echo "::error::gitleaks $mode did not run correctly (exit $rc)"
+              return 1
+            fi
+            return "$rc"
+          }
+
+          result=0
+          scan git --log-opts="--all --full-history --text -m --diff-filter=tuxdb" || result=1
+          # Only a run that saw commits counts as clean.
+          scanned="$(grep -oE '[0-9]+ commits scanned' "$RUNNER_TEMP/gitleaks-git.log" | grep -oE '^[0-9]+' || true)"
+          if [ -z "$scanned" ] || [ "$scanned" = 0 ]; then
+            echo "::error::gitleaks scanned ${scanned:-unknown} of $expected commits"
+            result=1
+          fi
+          # The checked out files with the same settings.
+          scan dir || result=1
+          if ! grep -qE 'scanned ~[1-9][0-9]* bytes' "$RUNNER_TEMP/gitleaks-dir.log"; then
+            echo "::error::gitleaks did not scan the working tree"
+            result=1
+          fi
+          exit "$result"

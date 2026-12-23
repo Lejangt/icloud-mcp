@@ -1,0 +1,63 @@
+# Example systemd unit for `icloud-mcp http serve`, see docs/systemd.md.
+# Adjust the node path, the install directory and the settings path to your
+# host. The layout assumed here:
+#   /opt/icloud-mcp/current          release (root owned, read only)
+#   /etc/icloud-mcp/config.yaml      settings file
+#   /etc/icloud-mcp/secrets/         password files for the `file` source
+#   /var/lib/icloud-mcp/             audit log and state (audit.path there)
+
+[Unit]
+Description=icloud-mcp Streamable HTTP server
+Documentation=https://github.com/Lejangt/icloud-mcp/blob/main/docs/systemd.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+User=icloud-mcp
+Group=icloud-mcp
+ExecStart=/usr/bin/node /opt/icloud-mcp/current/dist/index.js http serve --config /etc/icloud-mcp/config.yaml
+Environment=NODE_ENV=production
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+WorkingDirectory=/var/lib/icloud-mcp
+
+# The server writes oauth-state.json next to the settings file, and the audit
+# log, untrusted-state.json and own-drafts.json next to audit.path. The
+# settings file and the secrets are mounted read only on their own, so the
+# service can neither change them nor rename another file over them.
+ProtectSystem=strict
+ReadWritePaths=/etc/icloud-mcp /var/lib/icloud-mcp
+ReadOnlyPaths=/etc/icloud-mcp/config.yaml -/etc/icloud-mcp/secrets
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+DevicePolicy=closed
+KeyringMode=private
+PrivateUsers=yes
+# Not set on purpose: MemoryDenyWriteExecute=yes breaks the V8 JIT of Node.js.
+
+[Install]
+WantedBy=multi-user.target

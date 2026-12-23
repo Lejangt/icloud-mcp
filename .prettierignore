@@ -1,0 +1,9 @@
+dist
+coverage
+node_modules
+package-lock.json
+docs
+config.schema.json
+# release-please writes new entries with "*" bullets, which prettier would
+# reject. The check runs in the release build too and would stop the release.
+CHANGELOG.md

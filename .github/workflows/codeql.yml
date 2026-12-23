@@ -1,0 +1,46 @@
+name: codeql
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Weekly, Monday 04:23 UTC
+    - cron: '23 4 * * 1'
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  analyze:
+    name: analyze
+    # A private repository without GitHub Advanced Security rejects the upload,
+    # so the job is skipped there. The comparison is "!= true" on purpose: the
+    # payload of a scheduled run may lack the repository object, and an empty
+    # value has to count as public.
+    if: ${{ github.repository == 'Lejangt/icloud-mcp' && github.event.repository.private != true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      # Upload of the analysis results
+      security-events: write
+      # Read the repository and workflow run metadata
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Both languages are analyzed without a build.
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: javascript-typescript,actions
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5

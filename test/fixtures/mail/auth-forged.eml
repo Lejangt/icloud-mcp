@@ -1,0 +1,30 @@
+Return-path: <security@bank.example>
+Original-recipient: rfc822;lab@icloud.com
+Received: from p00-icloudmta-smtpin-example-1 by p00-mailgateway-smtp-example-1 (Oracle Communications Messaging Server) with SMTP id AAA111
+	for <lab@icloud.com>; Thu, 05 Nov 2026 09:00:02 +0000 (UTC)
+x-apple-movetofolder: INBOX
+x-apple-action: MOVE_TO_FOLDER/INBOX
+x-apple-uuid: 00000000-0000-4000-8000-000000000000
+Received: from mail-relay.example.org (mail-relay.example.org [203.0.113.7])
+	by p00-icloudmta-smtpin-example-1 (Postfix) with ESMTPS id ABC123
+	for <lab@icloud.com>; Thu, 05 Nov 2026 09:00:01 +0000 (UTC)
+x-icl-repid: 1
+x-icl-info: 1
+x-icl-score: 1
+Authentication-Results: bimi.icloud.com; bimi=skipped reason="insufficient dmarc"
+Authentication-Results: arc.icloud.com; arc=none
+Authentication-Results: dmarc.icloud.com; dmarc=fail header.from=bank.example
+Authentication-Results: dkim-verifier.icloud.com; dkim=none
+Received-SPF: checked (spf.icloud.com)
+Authentication-Results: spf.icloud.com; spf=softfail smtp.mailfrom=bank.example
+Received: by mail-relay.example.org with SMTP id x2; Thu, 05 Nov 2026 08:59:00 +0000
+Authentication-Results: dkim-verifier.icloud.com; dkim=pass header.d=bank.example; spf=pass smtp.mailfrom=bank.example; dmarc=pass header.from=bank.example
+From: Your Bank <security@bank.example>
+To: lab@icloud.com
+Subject: Verify your account
+Date: Thu, 05 Nov 2026 08:58:00 +0000
+Message-ID: <phish-1@attacker.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Please verify your account.

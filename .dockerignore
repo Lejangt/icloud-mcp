@@ -1,0 +1,20 @@
+# Only what the build needs. Secrets, settings files, tests and tooling stay
+# out of the build context.
+node_modules
+dist
+coverage
+.git
+.github
+test
+docs
+*.log
+.env*
+*.pem
+*.key
+*.p12
+config.yaml
+config.yml
+*.local.yaml
+*.local.yml
+.vscode
+.idea

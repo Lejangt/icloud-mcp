@@ -1,0 +1,2075 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "readOnly": {
+      "default": true,
+      "type": "boolean"
+    },
+    "toolPreset": {
+      "type": "string",
+      "enum": [
+        "drafts"
+      ]
+    },
+    "confirmChanges": {
+      "default": "always",
+      "type": "string",
+      "enum": [
+        "auto",
+        "always",
+        "never"
+      ]
+    },
+    "confirmDestructive": {
+      "default": "always",
+      "type": "string",
+      "enum": [
+        "auto",
+        "always",
+        "never"
+      ]
+    },
+    "defaultAccount": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
+    },
+    "accounts": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "appleId": {
+            "type": "string",
+            "maxLength": 254
+          },
+          "password": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "const": "env"
+                  },
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+                  }
+                },
+                "required": [
+                  "source",
+                  "name"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "const": "file"
+                  },
+                  "path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  }
+                },
+                "required": [
+                  "source",
+                  "path"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "const": "keyring"
+                  },
+                  "service": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "account": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  }
+                },
+                "required": [
+                  "source"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "const": "bws"
+                  },
+                  "secretId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+                  },
+                  "accessToken": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "source": {
+                            "type": "string",
+                            "const": "env"
+                          },
+                          "name": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+                          }
+                        },
+                        "required": [
+                          "source",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "source": {
+                            "type": "string",
+                            "const": "file"
+                          },
+                          "path": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096
+                          }
+                        },
+                        "required": [
+                          "source",
+                          "path"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "source": {
+                            "type": "string",
+                            "const": "keyring"
+                          },
+                          "service": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256
+                          },
+                          "account": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256
+                          }
+                        },
+                        "required": [
+                          "source",
+                          "account"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "source": {
+                            "type": "string",
+                            "const": "1password"
+                          },
+                          "ref": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2048
+                          },
+                          "account": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256
+                          },
+                          "binary": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "description": "Executable name (looked up in PATH) or absolute path of the CLI."
+                          }
+                        },
+                        "required": [
+                          "source",
+                          "ref"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "source": {
+                            "type": "string",
+                            "const": "pass"
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1024
+                          },
+                          "binary": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "description": "Executable name (looked up in PATH) or absolute path of the CLI."
+                          }
+                        },
+                        "required": [
+                          "source",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "source": {
+                            "type": "string",
+                            "const": "command"
+                          },
+                          "command": {
+                            "minItems": 1,
+                            "maxItems": 64,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "maxLength": 4096
+                            }
+                          },
+                          "timeoutSeconds": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 300
+                          }
+                        },
+                        "required": [
+                          "source",
+                          "command"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "serverUrl": {
+                    "type": "string"
+                  },
+                  "binary": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "description": "Executable name (looked up in PATH) or absolute path of the CLI."
+                  }
+                },
+                "required": [
+                  "source",
+                  "secretId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "const": "1password"
+                  },
+                  "ref": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "account": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "binary": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "description": "Executable name (looked up in PATH) or absolute path of the CLI."
+                  }
+                },
+                "required": [
+                  "source",
+                  "ref"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "const": "vault"
+                  },
+                  "path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
+                  },
+                  "field": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "mount": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "address": {
+                    "type": "string"
+                  },
+                  "token": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "source": {
+                            "type": "string",
+                            "const": "env"
+                          },
+                          "name": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+                          }
+                        },
+                        "required": [
+                          "source",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "source": {
+                            "type": "string",
+                            "const": "file"
+                          },
+                          "path": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096
+                          }
+                        },
+                        "required": [
+                          "source",
+                          "path"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "source": {
+                            "type": "string",
+                            "const": "keyring"
+                          },
+                          "service": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256
+                          },
+                          "account": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256
+                          }
+                        },
+                        "required": [
+                          "source",
+                          "account"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "source": {
+                            "type": "string",
+                            "const": "1password"
+                          },
+                          "ref": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2048
+                          },
+                          "account": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256
+                          },
+                          "binary": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "description": "Executable name (looked up in PATH) or absolute path of the CLI."
+                          }
+                        },
+                        "required": [
+                          "source",
+                          "ref"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "source": {
+                            "type": "string",
+                            "const": "pass"
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1024
+                          },
+                          "binary": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "description": "Executable name (looked up in PATH) or absolute path of the CLI."
+                          }
+                        },
+                        "required": [
+                          "source",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "source": {
+                            "type": "string",
+                            "const": "command"
+                          },
+                          "command": {
+                            "minItems": 1,
+                            "maxItems": 64,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "maxLength": 4096
+                            }
+                          },
+                          "timeoutSeconds": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 300
+                          }
+                        },
+                        "required": [
+                          "source",
+                          "command"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "namespace": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "binary": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "description": "Executable name (looked up in PATH) or absolute path of the CLI."
+                  }
+                },
+                "required": [
+                  "source",
+                  "path",
+                  "field"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "const": "pass"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
+                  },
+                  "binary": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "description": "Executable name (looked up in PATH) or absolute path of the CLI."
+                  }
+                },
+                "required": [
+                  "source",
+                  "name"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "const": "command"
+                  },
+                  "command": {
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 4096
+                    }
+                  },
+                  "timeoutSeconds": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 300
+                  }
+                },
+                "required": [
+                  "source",
+                  "command"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "readOnly": {
+            "default": false,
+            "type": "boolean"
+          },
+          "calendars": {
+            "default": {},
+            "type": "object",
+            "properties": {
+              "read": {
+                "default": [
+                  "*"
+                ],
+                "maxItems": 500,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "write": {
+                "default": [
+                  "*"
+                ],
+                "maxItems": 500,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "mailboxes": {
+            "default": {},
+            "type": "object",
+            "properties": {
+              "read": {
+                "default": [
+                  "**"
+                ],
+                "maxItems": 500,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "write": {
+                "default": [
+                  "**"
+                ],
+                "maxItems": 500,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "mail": {
+            "default": {},
+            "type": "object",
+            "properties": {
+              "address": {
+                "type": "string",
+                "maxLength": 254
+              },
+              "senders": {
+                "minItems": 1,
+                "maxItems": 50,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 254
+                }
+              },
+              "recipients": {
+                "default": [
+                  "*"
+                ],
+                "maxItems": 500,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "saveToSent": {
+                "default": true,
+                "type": "boolean"
+              },
+              "imapUser": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 254
+              }
+            },
+            "additionalProperties": false
+          },
+          "timeoutSeconds": {
+            "default": 30,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 300
+          },
+          "endpoints": {
+            "type": "object",
+            "properties": {
+              "caldavUrl": {
+                "type": "string"
+              },
+              "carddavUrl": {
+                "type": "string"
+              },
+              "imap": {
+                "type": "object",
+                "properties": {
+                  "host": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "default": 993,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                  }
+                },
+                "required": [
+                  "host"
+                ],
+                "additionalProperties": false
+              },
+              "smtp": {
+                "type": "object",
+                "properties": {
+                  "host": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                  },
+                  "security": {
+                    "default": "starttls",
+                    "type": "string",
+                    "enum": [
+                      "starttls",
+                      "tls"
+                    ]
+                  }
+                },
+                "required": [
+                  "host"
+                ],
+                "additionalProperties": false
+              },
+              "allowHosts": {
+                "maxItems": 50,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "tls": {
+                "default": {},
+                "type": "object",
+                "properties": {
+                  "caFile": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "appleId",
+          "password"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "attachments": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "downloadDir": {
+          "default": "~/Downloads/icloud-mcp",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "uploadDirs": {
+          "default": [],
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        },
+        "maxDownloadBytes": {
+          "default": 26214400,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1073741824
+        },
+        "maxUploadBytes": {
+          "default": 20971520,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1073741824
+        },
+        "keepDangerousExtensions": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "safety": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "untrustedContent": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "stripInvisible": {
+              "default": true,
+              "type": "boolean"
+            },
+            "removeHiddenHtml": {
+              "default": true,
+              "type": "boolean"
+            },
+            "detectInjection": {
+              "default": true,
+              "type": "boolean"
+            },
+            "maxBodyChars": {
+              "default": 20000,
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 1000000
+            }
+          },
+          "additionalProperties": false
+        },
+        "outbound": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "confirm": {
+              "default": "always",
+              "type": "string",
+              "enum": [
+                "auto",
+                "always",
+                "never"
+              ]
+            },
+            "confirmAfterUntrustedContent": {
+              "default": true,
+              "type": "boolean"
+            },
+            "maxPerHour": {
+              "default": 10,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            },
+            "maxRecipients": {
+              "default": 20,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "flagUnknownRecipients": {
+              "default": true,
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "drafts": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "maxPerHour": {
+              "default": 30,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            },
+            "maxBytesPerHour": {
+              "default": 104857600,
+              "type": "integer",
+              "minimum": 1048576,
+              "maximum": 68719476736
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "audit": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "level": {
+          "default": "all",
+          "type": "string",
+          "enum": [
+            "all",
+            "changes"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "maxBytes": {
+          "default": 10485760,
+          "type": "integer",
+          "minimum": 65536,
+          "maximum": 1073741824
+        },
+        "keep": {
+          "default": 5,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        }
+      },
+      "additionalProperties": false
+    },
+    "limits": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "maxOutputChars": {
+          "default": 60000,
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 10000000
+        },
+        "maxResponseBytes": {
+          "default": 20971520,
+          "type": "integer",
+          "minimum": 65536,
+          "maximum": 1073741824
+        },
+        "maxItems": {
+          "default": 500,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        }
+      },
+      "additionalProperties": false
+    },
+    "http": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "host": {
+          "type": "string"
+        },
+        "port": {
+          "default": 7337,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "path": {
+          "default": "/mcp",
+          "type": "string",
+          "pattern": "^\\/[A-Za-z0-9._~/-]{0,127}$"
+        },
+        "tls": {
+          "type": "object",
+          "properties": {
+            "certFile": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "keyFile": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          },
+          "required": [
+            "certFile",
+            "keyFile"
+          ],
+          "additionalProperties": false
+        },
+        "allowedHosts": {
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "allowedOrigins": {
+          "default": [],
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "trustedProxies": {
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "maxSessions": {
+          "default": 16,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "sessionIdleMinutes": {
+          "default": 30,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440
+        },
+        "tokens": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "hash": {
+                "type": "string"
+              },
+              "profile": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
+              },
+              "expires": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "hash"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "oauth": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": false,
+              "type": "boolean"
+            },
+            "publicUrl": {
+              "type": "string"
+            },
+            "profile": {
+              "default": "default",
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
+            },
+            "accessTokenMinutes": {
+              "default": 60,
+              "type": "integer",
+              "minimum": 5,
+              "maximum": 1440
+            },
+            "refreshIdleDays": {
+              "default": 90,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3650
+            },
+            "refreshMaxDays": {
+              "default": 365,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3650
+            },
+            "redirectUris": {
+              "default": [
+                "https://claude.ai/api/mcp/auth_callback",
+                "https://claude.com/api/mcp/auth_callback"
+              ],
+              "minItems": 1,
+              "maxItems": 20,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "registration": {
+              "default": "closed",
+              "type": "string",
+              "enum": [
+                "closed",
+                "open"
+              ]
+            },
+            "approvals": {
+              "default": true,
+              "type": "boolean"
+            },
+            "apiNetworks": {
+              "default": [],
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "uploads": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "publicUrl": {
+              "type": "string"
+            },
+            "linkMinutes": {
+              "default": 15,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 60
+            },
+            "keepHours": {
+              "default": 24,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 168
+            },
+            "maxFileBytes": {
+              "default": 10485760,
+              "type": "integer",
+              "minimum": 1024,
+              "maximum": 1073741824
+            },
+            "maxFiles": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "maxTotalBytes": {
+              "default": 209715200,
+              "type": "integer",
+              "minimum": 1048576,
+              "maximum": 17179869184
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "profiles": {
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "readOnly": {
+            "type": "boolean"
+          },
+          "accounts": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$"
+            }
+          },
+          "disable": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ask": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "confirmChanges": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "always",
+              "never"
+            ]
+          },
+          "confirmDestructive": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "always",
+              "never"
+            ]
+          },
+          "outboundConfirm": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "always",
+              "never"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "categories": {
+      "default": {},
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "core": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean"
+            },
+            "tools": {
+              "type": "object",
+              "properties": {
+                "icloud_accounts_list": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] List iCloud accounts"
+                },
+                "icloud_policy": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] Effective policy"
+                },
+                "icloud_account_check": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] Check account connectivity"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false,
+          "description": "Core: Configured accounts, the effective policy and a connection check per account."
+        },
+        "calendar": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean"
+            },
+            "tools": {
+              "type": "object",
+              "properties": {
+                "icloud_calendar_list": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] List calendars"
+                },
+                "icloud_calendar_create": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[W] Create calendar"
+                },
+                "icloud_calendar_update": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[W] Update calendar"
+                },
+                "icloud_calendar_delete": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[D] Delete calendar"
+                },
+                "icloud_event_list": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] List events"
+                },
+                "icloud_event_get": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] Get event"
+                },
+                "icloud_event_create": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[W] Create event"
+                },
+                "icloud_event_update": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[W] Update event"
+                },
+                "icloud_event_delete": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[D] Delete event"
+                },
+                "icloud_event_move": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[W] Move event"
+                },
+                "icloud_event_respond": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[D] Respond to invitation"
+                },
+                "icloud_freebusy": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] Free/busy times"
+                },
+                "icloud_event_search": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] Search events"
+                },
+                "icloud_invitation_list": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] List open invitations"
+                },
+                "icloud_free_slots": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] Find free time slots"
+                },
+                "icloud_calendar_export": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] Export a calendar as iCalendar"
+                },
+                "icloud_calendar_changes": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] Changes of a calendar since a sync token"
+                },
+                "icloud_calendar_import": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[W] Import events from iCalendar"
+                },
+                "icloud_event_attachment_get": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] List or read attachments of an event"
+                },
+                "icloud_event_attachment_add": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[W] Attach a file to an event"
+                },
+                "icloud_event_attachment_remove": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[W] Remove an attachment from an event"
+                },
+                "icloud_calendar_share": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[D] Share calendar with people"
+                },
+                "icloud_calendar_unshare": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[D] Stop sharing calendar with people"
+                },
+                "icloud_calendar_publish": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[W] Publish calendar or stop publishing"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false,
+          "description": "Calendar: Calendars and events over CalDAV, invitations and free/busy times."
+        },
+        "reminders": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean"
+            },
+            "tools": {
+              "type": "object",
+              "properties": {
+                "icloud_reminder_lists": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] List reminder lists"
+                },
+                "icloud_reminder_list": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] List reminders"
+                },
+                "icloud_reminder_get": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] Get reminder"
+                },
+                "icloud_reminder_create": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[W] Create reminder"
+                },
+                "icloud_reminder_update": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[W] Update reminder"
+                },
+                "icloud_reminder_delete": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[D] Delete reminder"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false,
+          "description": "Reminders: Reminder lists and reminders (VTODO over CalDAV)."
+        },
+        "contacts": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean"
+            },
+            "tools": {
+              "type": "object",
+              "properties": {
+                "icloud_contact_list": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] List contacts"
+                },
+                "icloud_contact_search": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] Search contacts"
+                },
+                "icloud_contact_get": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] Get contact"
+                },
+                "icloud_contact_create": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[W] Create contact"
+                },
+                "icloud_contact_update": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[W] Update contact"
+                },
+                "icloud_contact_delete": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[D] Delete contact"
+                },
+                "icloud_contact_group_list": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] List contact groups"
+                },
+                "icloud_contact_group_create": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[W] Create contact group"
+                },
+                "icloud_contact_group_update": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[W] Update contact group"
+                },
+                "icloud_contact_group_delete": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[D] Delete contact group"
+                },
+                "icloud_contact_export": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] Export contacts as vCard"
+                },
+                "icloud_contact_birthdays": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] Upcoming birthdays"
+                },
+                "icloud_contact_duplicates": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] Find duplicate contacts"
+                },
+                "icloud_contact_changes": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] Contact changes since a sync token"
+                },
+                "icloud_contact_photo_get": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] Get contact photo"
+                },
+                "icloud_contact_photo_set": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[W] Set or remove contact photo"
+                },
+                "icloud_contact_import": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[W] Import contacts from vCard"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false,
+          "description": "Contacts: Contacts and contact groups over CardDAV."
+        },
+        "mail": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean"
+            },
+            "tools": {
+              "type": "object",
+              "properties": {
+                "icloud_mailbox_list": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] List mailboxes"
+                },
+                "icloud_mailbox_create": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[W] Create a mailbox"
+                },
+                "icloud_mailbox_rename": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[W] Rename a mailbox"
+                },
+                "icloud_mailbox_delete": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[D] Delete a mailbox"
+                },
+                "icloud_message_list": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] List messages"
+                },
+                "icloud_message_search": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] Search messages"
+                },
+                "icloud_message_get": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] Read a message"
+                },
+                "icloud_attachment_save": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] Save an attachment"
+                },
+                "icloud_thread_get": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] Read a conversation"
+                },
+                "icloud_attachment_get": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] Read an attachment"
+                },
+                "icloud_attachment_link": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[R] Get a download link for an attachment"
+                },
+                "icloud_message_flag": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[W] Flag messages"
+                },
+                "icloud_message_move": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[W] Move messages"
+                },
+                "icloud_message_copy": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[W] Copy messages"
+                },
+                "icloud_message_trash": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[W] Move messages to the trash"
+                },
+                "icloud_message_delete": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[D] Delete messages permanently"
+                },
+                "icloud_message_junk": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[W] Mark messages as junk or not junk"
+                },
+                "icloud_mailbox_mark_read": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[W] Mark a mailbox as read"
+                },
+                "icloud_draft_upload": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[W] Get an upload link for a draft attachment"
+                },
+                "icloud_draft_create": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[W] Create a draft"
+                },
+                "icloud_draft_update": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[W] Change a draft"
+                },
+                "icloud_draft_delete": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[W] Delete drafts"
+                },
+                "icloud_draft_send": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[D] Send a draft"
+                },
+                "icloud_mail_send": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[D] Send a message"
+                },
+                "icloud_mail_reply": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[D] Reply to a message"
+                },
+                "icloud_mail_forward": {
+                  "enum": [
+                    "off",
+                    "ask",
+                    "allow",
+                    true,
+                    false
+                  ],
+                  "description": "[D] Forward a message"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false,
+          "description": "Mail: Mailboxes and messages over IMAP, drafts and sending over SMTP."
+        }
+      }
+    }
+  },
+  "required": [
+    "version"
+  ],
+  "additionalProperties": false,
+  "title": "icloud-mcp settings"
+}

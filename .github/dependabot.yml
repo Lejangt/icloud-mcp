@@ -1,0 +1,60 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    # A release has to be a week old before it is proposed, so a compromised
+    # version that gets pulled within days never reaches a pull request.
+    cooldown:
+      default-days: 7
+    groups:
+      dev-dependencies:
+        dependency-type: development
+      production-dependencies:
+        dependency-type: production
+    ignore:
+      # typescript-eslint 8.x accepts TypeScript >=4.8.4 <6.1.0 only. Remove
+      # this entry once a typescript-eslint release supports newer versions.
+      - dependency-name: typescript
+        versions: ['>= 6.1.0']
+      # The types must match the oldest supported Node.js (engines: >=22).
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+    # Production updates become "fix(deps): ..." so that release-please lists
+    # them in the changelog, development updates "chore(deps-dev): ...".
+    commit-message:
+      prefix: fix
+      prefix-development: chore
+      include: scope
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # A release has to be a week old before it is proposed, so a compromised
+    # version that gets pulled within days never reaches a pull request.
+    cooldown:
+      default-days: 7
+    # One pull request for all actions. The two CodeQL actions must always have
+    # the same version, separate pull requests would break the analysis.
+    groups:
+      github-actions:
+        patterns: ['*']
+    commit-message:
+      prefix: ci
+      include: scope
+  # Base images of the Dockerfile. They are pinned as tag@digest, so a
+  # re-pushed tag cannot change the image. Dependabot updates the digest and
+  # the tag together.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    # A release has to be a week old before it is proposed, so a compromised
+    # version that gets pulled within days never reaches a pull request.
+    cooldown:
+      default-days: 7
+    # The image is not part of the npm package, so an update is no release.
+    commit-message:
+      prefix: build
+      include: scope

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="iCloud MCP">
+  <!-- Calendar, contact and letter, joined at one point. -->
+  <rect width="256" height="256" rx="56" fill="#5546c4"/>
+
+  <path d="M128 140V84M128 140L68 184M128 140L188 184" stroke="#ffc15c" stroke-width="10" stroke-linecap="round" fill="none"/>
+  <circle cx="128" cy="140" r="18" fill="#ffc15c"/>
+
+  <g fill="#ffffff">
+    <rect x="92" y="40" width="72" height="66" rx="13"/>
+    <rect x="106" y="30" width="10" height="22" rx="5"/>
+    <rect x="140" y="30" width="10" height="22" rx="5"/>
+    <circle cx="64" cy="188" r="38"/>
+    <rect x="154" y="160" width="76" height="56" rx="12"/>
+  </g>
+
+  <g fill="#5546c4">
+    <rect x="92" y="60" width="72" height="6"/>
+    <rect x="106" y="75" width="11" height="10" rx="2"/>
+    <rect x="122.5" y="75" width="11" height="10" rx="2"/>
+    <rect x="139" y="75" width="11" height="10" rx="2"/>
+    <rect x="106" y="90" width="11" height="10" rx="2"/>
+    <rect x="122.5" y="90" width="11" height="10" rx="2"/>
+    <circle cx="64" cy="176" r="12"/>
+    <path d="M43 210c2-13 10-19 21-19s19 6 21 19c-6 5-13 8-21 8s-15-3-21-8z"/>
+  </g>
+
+  <path d="M163 171l29 21 29-21" stroke="#5546c4" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>

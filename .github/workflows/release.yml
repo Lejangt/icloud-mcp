@@ -1,0 +1,216 @@
+name: Release
+
+# Publishes to npm with trusted publishing (OIDC). No npm token is stored in
+# this repository. The trusted publisher on npmjs.com is bound to this file
+# name and to the environment "npm", so neither can be renamed on its own.
+#
+# There are two ways into the same verify and publish jobs:
+#
+# 1. A push to main runs release-please. It keeps a release pull request up to
+#    date, and when that pull request is merged it creates the tag and the
+#    GitHub release. A tag created with GITHUB_TOKEN starts no other workflow,
+#    so publishing has to happen in the same run.
+# 2. A tag v<version> pushed by a person. The first release is made this way.
+#
+# When verify or publish fails after release-please created the release, use
+# "Re-run failed jobs". "Re-run all jobs" does not publish, because
+# release-please finds nothing left to release.
+#
+# The environment "npm" has to allow the branch main (way 1) and tags v*
+# (way 2).
+
+on:
+  push:
+    branches: [main]
+    tags:
+      - 'v*'
+
+# Every job states its own permissions.
+permissions: {}
+
+jobs:
+  release-please:
+    name: release-please
+    # Only in the public repository, never in a fork or a private copy.
+    if: >-
+      ${{ github.ref == 'refs/heads/main'
+      && github.repository == 'Lejangt/icloud-mcp'
+      && github.event.repository.private != true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Every push waits for its turn. Without the queue a newer push would
+    # replace a waiting run, possibly the one of a merged release pull request.
+    concurrency:
+      group: release-please
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      # Tags, GitHub releases and the release branch
+      contents: write
+      # Open and update the release pull request
+      pull-requests: write
+      # Labels on the release pull request
+      issues: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      sha: ${{ steps.release.outputs.sha }}
+    steps:
+      # The manifest starts at 0.2.0. While the tag of that release is missing,
+      # release-please would count every commit as unreleased and propose a
+      # version after 0.2.0, so it does not run before the tag exists.
+      - name: Check that the first release exists
+        id: first
+        env:
+          FIRST_TAG: v0.2.0
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          found="$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "refs/tags/$FIRST_TAG")"
+          if [ -n "$found" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Tag $FIRST_TAG does not exist yet, release-please is skipped"
+          fi
+      # Settings come from release-please-config.json and
+      # .release-please-manifest.json. CI on the release pull request waits for
+      # an approval, because the pull request is opened with GITHUB_TOKEN.
+      - name: Release please
+        id: release
+        if: ${{ steps.first.outputs.exists == 'true' }}
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  verify:
+    name: Verify and pack
+    needs: release-please
+    # release-please is skipped for a pushed tag, so the implicit success()
+    # cannot be used. The outputs decide, not the result of the job: when it
+    # fails after it created a release, that release still has to be published.
+    if: >-
+      ${{ !cancelled()
+      && github.repository == 'Lejangt/icloud-mcp'
+      && github.event.repository.private != true
+      && (github.ref_type == 'tag' || needs.release-please.outputs.release_created == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The released commit, which is not always the newest one on main.
+          ref: ${{ needs.release-please.outputs.sha || github.sha }}
+          # The full history of every branch and all tags for the next step.
+          # The token is removed again after the checkout.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check that the tagged commit is checked out and on main
+        # Anyone who can push a tag could otherwise release a commit from any
+        # branch, for example one that never passed review.
+        env:
+          TAG: ${{ needs.release-please.outputs.tag_name || github.ref_name }}
+        run: |
+          head="$(git rev-parse HEAD)"
+          tagged="$(git rev-parse --verify "refs/tags/$TAG^{commit}")"
+          if [ "$head" != "$tagged" ]; then
+            echo "::error::Tag $TAG points to $tagged, but $head is checked out"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$head" refs/remotes/origin/main; then
+            echo "::error::The tagged commit $head is not on main"
+            exit 1
+          fi
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::warning::This run belongs to $GITHUB_SHA, the npm provenance names that commit instead of $head"
+          fi
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          # npm recommends no dependency cache in release builds.
+          package-manager-cache: false
+      - name: Check that the tag matches package.json
+        env:
+          TAG: ${{ needs.release-please.outputs.tag_name || github.ref_name }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::Tag $TAG does not match package.json version v$version"
+            exit 1
+          fi
+      # No install scripts: they would run dependency code in the job that
+      # builds the published tarball. Only esbuild (dev only, its binary comes
+      # from an optional platform package) and fsevents (macOS) declare one.
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm run lint
+      - name: Check formatting
+        run: npx --no-install prettier --check .
+      - run: npm test
+      - run: npm run generate -- --check
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run build
+      - name: Pack
+        run: |
+          mkdir -p "$RUNNER_TEMP/package"
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/package"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: ${{ runner.temp }}/package/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish to npm
+    needs: verify
+    # The implicit success() also looks at release-please, which is skipped for
+    # a pushed tag, and would skip this job.
+    if: ${{ !cancelled() && needs.verify.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: npm-publish
+      cancel-in-progress: false
+      queue: max
+    # Deployment environment as a second gate. Restrict it to the branch main
+    # and tags v*, and add required reviewers in the repository settings.
+    environment: npm
+    # Only this job can request an OIDC token, and it runs no project code:
+    # it publishes the tarball that the verify job built and tested.
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Check that npm supports trusted publishing
+        # Trusted publishing needs npm 11.5.1 or newer. The npm bundled with
+        # Node.js 24 is used as is: installing another npm here would run
+        # unpinned registry code in the only job that can get an OIDC token.
+        run: |
+          current="$(npm --version)"
+          if node -e '
+            const [a, b] = process.argv.slice(1).map((v) => v.split(".").map(Number));
+            for (let i = 0; i < 3; i++) if (a[i] !== b[i]) process.exit(a[i] > b[i] ? 0 : 1);
+          ' "$current" 11.5.1; then
+            echo "npm $current is recent enough"
+          else
+            echo "::error::npm $current is older than 11.5.1, use a newer Node.js 24 release"
+            exit 1
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: ${{ runner.temp }}/package
+      - name: Publish
+        run: |
+          set -- "$RUNNER_TEMP"/package/*.tgz
+          if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+            echo "::error::Expected exactly one tarball"
+            exit 1
+          fi
+          npm publish "$1" --access public --ignore-scripts
