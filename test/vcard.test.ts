@@ -56,7 +56,7 @@ describe('vCard text handling', () => {
 
   it('round trips lines unchanged apart from folding', () => {
     const out = serializeVCard(parseVCard(APPLE));
-    expect(unfold(out)).toBe(unfold(APPLE).replace('PRODID:', 'PRODID:'));
+    expect(unfold(out)).toBe(unfold(APPLE));
     // No line is longer than 75 octets.
     for (const line of out.split('\r\n')) expect(Buffer.byteLength(line)).toBeLessThanOrEqual(75);
   });

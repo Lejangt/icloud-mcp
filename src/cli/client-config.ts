@@ -113,10 +113,34 @@ export function validateServerName(name: string): string {
   return name;
 }
 
+/**
+ * Quotes one argument for a command that is pasted into PowerShell or cmd. Both
+ * keep spaces, `&` and parentheses literal between double quotes. Where they
+ * differ, a wrong path is preferred over running a part of it as a command:
+ * - Programs read a backslash before a quote as an escape, so such a run is
+ *   doubled, also before the closing quote. PowerShell doubles a trailing run
+ *   itself, there the path ends in extra separators, which Windows ignores.
+ * - A quote is written as "" because \" would end the string in both shells.
+ * - PowerShell expands `$` and the backtick and also treats curly quotes as
+ *   quotes, so they get a backtick. cmd keeps that backtick and the path is not
+ *   found, which is safer than running `$(...)`. A `$` before a backslash or at
+ *   the end (\\host\c$\dir) is literal in both and stays.
+ * - cmd expands %NAME% even in quotes and has no escape for it at the prompt.
+ *   The quotes at least keep the expanded value in one argument.
+ */
+function windowsQuote(arg: string): string {
+  if (/^[A-Za-z0-9_@+=:,./\\-]+$/.test(arg)) return arg;
+  const escaped = arg
+    .replace(/\\+(?="|$)/g, '$&$&')
+    .replace(/"/g, '""')
+    .replace(/[`\u201c-\u201e]|\$(?!\\|$)/g, '`$&');
+  return `"${escaped}"`;
+}
+
 /** Quotes one argument for display in a shell command. */
 export function shellQuote(arg: string, platform: NodeJS.Platform): string {
+  if (platform === 'win32') return windowsQuote(arg);
   if (/^[A-Za-z0-9_@%+=:,./\\-]+$/.test(arg)) return arg;
-  if (platform === 'win32') return `"${arg.replace(/"/g, '\\"')}"`;
   return `'${arg.replace(/'/g, `'\\''`)}'`;
 }
 
