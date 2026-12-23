@@ -25,17 +25,24 @@ Ask your assistant in plain words, for example:
 
 ## Confirmation
 
-Reading runs without a question by default. A fresh settings file is read-only.
+Before anything is changed or sent, the server asks in the chat. Tap Allow or Deny. There is no web page and no password. This needs a client that can show questions (MCP elicitation).
 
-Once changes are allowed, every change asks by default. When the client supports MCP elicitation, the question appears directly in the chat (for connectors in claude.ai with protocol 2026-07-28). One tap is enough, and the client names the buttons.
+For example you write "Send Alex a mail and ask about lunch on Thursday." The server then asks:
 
-When the client cannot ask, the call is refused. Only over Streamable HTTP with `http.oauth` enabled does the server return a link to the approval page instead, where the owner signs in with password and authenticator code. The same link is used for confirmation texts over 4000 characters. The screenshot shows the page with sample data, the page itself shows the real question:
+```text
+Confirm outbound action: icloud_mail_send on account "personal", target: from "jane@icloud.com"; to "alex@example.com"; subject "Lunch on Thursday?"; no attachments; body below. This sends data to other people and cannot be undone. Run it?
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/Lejangt/icloud-mcp/main/docs/assets/approval.png" alt="Approval page with sample data" width="420">
-</p>
+Body, every line starts with "| ":
+| Are you free for lunch on Thursday at 12:30?
+```
 
-Each tool can be set to `off`, `ask` or `allow` with `icloud-mcp tools set <tool> off|ask|allow`. Draft tools that only touch drafts the assistant created through the server and that the user did not change run without a question by default. See [Change confirmation](docs/configuration.md#change-confirmation).
+Answer with Allow or Deny. The client decides how the buttons look and what they are called.
+
+Reading needs no confirmation. A fresh settings file is read-only.
+
+Each tool can be `off`, `ask` or `allow`, for example `icloud-mcp tools set icloud_mail_send ask`. Drafts the assistant created through the server and that you did not change run without a question by default. See [Change confirmation](docs/configuration.md#change-confirmation).
+
+Without a client that shows questions the call is refused, see [Change confirmation](docs/configuration.md#change-confirmation) for the OAuth approval page fallback and the over 4000 character case.
 
 ## Highlights
 
@@ -45,7 +52,7 @@ Each tool can be set to `off`, `ask` or `allow` with `icloud-mcp tools set <tool
 - Per-tool levels (`off`, `ask`, `allow`) and confirmation of changes, deletions, outbound mail and invitations (`confirmChanges`, `confirmDestructive`, `safety.outbound.confirm`).
 - Several Apple accounts in one settings file, with a default account.
 - Two transports: stdio (default) and Streamable HTTP with one token per client.
-- Confirmations over form elicitation when the client can ask, otherwise over the approval page (`<publicUrl>/approve/<id>`). A session of protocol 2025-11-25 and earlier always gets the page link while the page is on, because Claude shows no question there.
+- Confirmations as questions directly in the chat, the approval page is only a fallback.
 - Events with attachments, contact photos, import and export of calendars and contacts, conversations across mailboxes, changes since a sync token, and calendar sharing and publishing (off unless enabled).
 - Setup assistant (`setup`), client snippets (`client-config`) and a check of the whole setup (`doctor`).
 

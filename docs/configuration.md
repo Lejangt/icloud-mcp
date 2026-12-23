@@ -487,6 +487,10 @@ Sharing a calendar, ending the sharing and publishing always ask, whatever the s
 
 A file written by an older `setup` names `auto` explicitly. New files default to `always`, but an explicit `auto` stays `auto` until you change it: write `always` over it. `icloud-mcp doctor` warns while any switch still says `auto`.
 
+The approval page is the fallback with sample data:
+
+<img src="assets/approval.png" alt="Approval page with sample data" width="420">
+
 ## Limits
 
 - `limits.maxOutputChars` cuts long tool output.
