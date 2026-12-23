@@ -7,6 +7,13 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 Releases are cut with release-please: it keeps a release PR up to date, and
 merging it creates the tag and the GitHub release.
 
+## [0.2.1](https://github.com/Lejangt/icloud-mcp/compare/v0.2.0...v0.2.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* quote args in Windows commands shown by client-config and setup ([#4](https://github.com/Lejangt/icloud-mcp/issues/4)) ([81217e8](https://github.com/Lejangt/icloud-mcp/commit/81217e8b18015e881955f183d81febeae64ed454))
+
 ## [0.2.0] - 2026-12-23
 
 Complete rewrite compared to 0.1.0. The breaking changes come first.
