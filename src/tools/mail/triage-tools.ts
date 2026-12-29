@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { MAX_UIDS_PER_COMMAND } from '../../icloud/imap.js';
 import type { AccountRegistry } from '../../icloud/accounts.js';
 import { PolicyError } from '../../icloud/errors.js';
-import { APPROVAL_TTL_MS } from '../../server/approvals.js';
+import { CONFIRM_TTL_MS } from '../../server/confirm.js';
 import { defineTool, type AnyToolDef, type ToolContext } from '../../server/registry.js';
 import { memo } from '../dav-common.js';
 import { quote } from '../targets.js';
@@ -60,17 +60,17 @@ const MAX_SNAPSHOTS = 50;
 
 /*
  * Per registry, so for the lifetime of the process and across the requests
- * of an HTTP client: the call that carries the answer of the approval page
- * is a new one. In a busy mailbox it finds other unread messages than the
- * first, and bound to those no approval would ever fit. In memory like the
- * approvals, which a restart ends as well.
+ * of an HTTP client: the call that carries the answer to the question is a
+ * new one. In a busy mailbox it finds other unread messages than the first,
+ * and bound to those no answer would ever fit. In memory like the keys of
+ * the confirmations, which a restart ends as well.
  */
 const snapshots = new WeakMap<AccountRegistry, Map<string, UnreadSnapshot>>();
 
 /**
  * The unread messages a call marks, read once per call. The first call takes
  * a snapshot, later calls with the same arguments keep to it until the
- * messages are marked or no approval can be open any more. Mail that arrives
+ * messages are marked or no question can be open any more. Mail that arrives
  * after it stays unread, messages the user read meanwhile are left out.
  */
 function unreadPlan(ctx: ToolContext, args: { mailbox: string; before?: string | undefined }) {
@@ -100,7 +100,7 @@ function unreadPlan(ctx: ToolContext, args: { mailbox: string; before?: string |
         uids: new Set(marked),
         more: uids.length - marked.length,
         at,
-        until: now + APPROVAL_TTL_MS,
+        until: now + CONFIRM_TTL_MS,
         state: createHash('sha256')
           .update(JSON.stringify([mailbox, uidValidity, uids, at]))
           .digest('hex'),
@@ -117,9 +117,9 @@ function unreadPlan(ctx: ToolContext, args: { mailbox: string; before?: string |
       snapshot: current,
       marked: uids.filter((uid) => current.uids.has(uid)),
       unread: uids.length,
-      /** Called for a question: an approval of it lives this long from now. */
+      /** Called for a question: an answer to it counts this long from now. */
       keep: () => {
-        current.until = Math.max(current.until, Date.now() + APPROVAL_TTL_MS);
+        current.until = Math.max(current.until, Date.now() + CONFIRM_TTL_MS);
       },
       /** Called after the change, the next call looks again. */
       done: () => {

@@ -416,7 +416,11 @@ const oauthSchema = z.strictObject({
     .max(20)
     .default([...DEFAULT_REDIRECT_URIS]),
   registration: z.enum(['closed', 'open']).default('closed'),
-  approvals: z.boolean().default(true),
+  // Older settings files have it. Any value is accepted and ignored, loadSettings warns about it.
+  approvals: z
+    .unknown()
+    .optional()
+    .meta({ deprecated: true, description: 'Without effect, can be removed.' }),
   apiNetworks: z
     .array(
       z

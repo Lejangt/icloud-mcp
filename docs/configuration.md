@@ -291,7 +291,7 @@ With `enabled: true` the server is also an OAuth 2.1 authorization server for on
 | `refreshMaxDays` | integer, 1 to 3650 | `365` | A grant ends this many days after the consent, however often it is used. |
 | `redirectUris` | list of URLs, 1 to 20 | the claude.ai and claude.com callbacks | Redirect URIs that clients may use. `https://` URLs match exactly. `http://localhost/*`, `http://127.0.0.1/*` and `http://[::1]/*` allow any port and path for local clients such as Claude Code, and only when listed here. |
 | `registration` | `closed` or `open` | `closed` | `closed`: no dynamic client registration. Only confidential clients exist, created on the setup page or with `icloud-mcp http oauth client-code`, and they authenticate at the token endpoint with their secret (`client_secret_post` or `client_secret_basic`). `open`: clients register themselves (RFC 7591) as public clients without secret. See below. |
-| `approvals` | boolean | `true` | Switches the approval page `<publicUrl>/approve/<id>` on. Signing in there takes the password and a TOTP code. With the page on, `auto` asks there when the client cannot be asked, and a session of protocol 2025-11-25 and earlier always gets the page link instead of elicitation. `false` turns the page off: a call the client cannot show is refused like without OAuth. |
+| `approvals` | any | ignored | Without effect, the approval page is gone. Older settings files may still name it with any value, the server loads them and warns once at start and in `icloud-mcp doctor`. Remove it. |
 | `apiNetworks` | list of IPv4 or IPv6 networks (CIDR), max 50 | `[]` (no restriction) | When set, OAuth access tokens on the MCP path and requests to `/oauth/token` are accepted only from these networks, others get 403. The setup, sign-in and consent pages are not restricted, your browser opens them. Static tokens are not affected. This does not tie a token to you, see below. |
 
 With OAuth configured, `http.path` must not lie under `/oauth` or `/.well-known`.
@@ -339,7 +339,7 @@ Upload links let an agent that runs in a sandbox of its own (for example a Claud
 
 Upload links exist only with `icloud-mcp http serve` and a public URL: `http.uploads.publicUrl`, else `http.oauth.publicUrl`. Over stdio, and without a public URL, the tool and the `uploads` argument are refused. Download links of `icloud_attachment_link` work with the same public URL and need no setting of their own.
 
-When an access control stands before the server (for example Cloudflare Access), it must let `/download/`, `/upload/` and `/approve/` through: the link and page routes carry their own credential (the link, the sign-in) and no bearer token, so a check that asks for one more login there blocks them.
+When an access control stands before the server (for example Cloudflare Access), it must let `/download/` and `/upload/` through: the link routes carry their own credential (the link itself) and no bearer token, so a check that asks for one more login there blocks them.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -479,17 +479,17 @@ Three switches decide whether a call asks the user. Each takes `always`, `auto` 
 
 A tool with an entry of `ask` always asks, one with `allow` never does, whatever the switches say. A profile (`profiles.*.ask`, `profiles.*.confirmChanges`, `profiles.*.confirmDestructive`, `profiles.*.outboundConfirm`) can only tighten: it raises questions, never removes them.
 
-- `always`: the user is asked if the client supports form elicitation. Without it, the call is refused, and the message suggests a client with elicitation support or a changed setting. With the approval page on, the link is given instead of refusing.
-- `auto`: if the MCP client supports form elicitation, the user is asked to confirm. Without it, the call runs without a question from this server, unless the approval page is on: then the call waits for the user on `<publicUrl>/approve/<id>` instead. A session of protocol 2025-11-25 and earlier always waits on that link while the page is on, even when the client declares elicitation, because Claude shows no question there.
+- `always`: the user is asked if the client supports form elicitation. Without it, the call is refused, nothing is sent or changed, and the message suggests a client with elicitation support or a changed setting. In Claude it also suggests a new chat.
+- `auto`: if the MCP client supports form elicitation, the user is asked to confirm. Without it, the call runs without a question from this server. What you give up with `auto`: then only the tool approval of the client stands between the call and the user. When the tool stands on "always allow" there, nobody asks at all. The audit log records such calls with `confirmation: unavailable`.
 - `never`: the call runs without asking.
+
+A session of protocol 2025-11-25 and earlier that is signed in with OAuth counts as a session the client cannot ask, even when the client declares elicitation, because Claude shows the question to nobody there. Static tokens and stdio keep the question in such sessions.
 
 Sharing a calendar, ending the sharing and publishing always ask, whatever the switches say. After the client has received third party content, outbound actions ask while `safety.outbound.confirmAfterUntrustedContent` is on, also for tools with `allow`. A call that is not confirmed is refused and not run.
 
 A file written by an older `setup` names `auto` explicitly. New files default to `always`, but an explicit `auto` stays `auto` until you change it: write `always` over it. `icloud-mcp doctor` warns while any switch still says `auto`.
 
-The approval page is the fallback with sample data:
-
-<img src="assets/approval.png" alt="Approval page with sample data" width="420">
+A question over 4000 characters comes in up to 4 parts of at most 4000 characters each, at most 30 KiB together. Every part starts with `Part 2 of 3, icloud_mail_send on account "personal". It runs only when every part is allowed.` The call runs only when every part is allowed, an incomplete answer counts as not confirmed. A longer question is refused, nothing is cut. An answer counts once and for 10 minutes.
 
 ## Limits
 

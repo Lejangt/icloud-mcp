@@ -1094,8 +1094,8 @@
               ]
             },
             "approvals": {
-              "default": true,
-              "type": "boolean"
+              "deprecated": true,
+              "description": "Without effect, can be removed."
             },
             "apiNetworks": {
               "default": [],

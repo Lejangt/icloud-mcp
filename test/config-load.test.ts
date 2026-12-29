@@ -3,9 +3,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { untrustedDirProblem, untrustedFileProblem } from '../src/config/file-trust.js';
-import { loadSettings, parseSettingsText } from '../src/config/load.js';
+import { loadSettings, parseSettingsText, validateSettings } from '../src/config/load.js';
 import { defaultConfigPath, expandHome, resolveConfigPath } from '../src/config/paths.js';
 import type { CatalogEntry } from '../src/config/schema.js';
+import { renderSettingsDocument } from '../src/config/write.js';
 import { ConfigError } from '../src/icloud/errors.js';
 
 const catalog: CatalogEntry[] = [
@@ -388,5 +389,33 @@ describe('env-only mode', () => {
     await expect(
       loadSettings({ env: { ...env, ICLOUD_MCP_ALLOW_WRITE: 'perhaps' }, catalog }),
     ).rejects.toBeInstanceOf(ConfigError);
+  });
+});
+
+describe('http.oauth.approvals of older settings files', () => {
+  it('is accepted with any value, ignored, and named once in the warnings', async () => {
+    const load = async (line: string) => {
+      const configPath = writeConfig(
+        `${YAML}http:\n  oauth:\n    enabled: true\n    publicUrl: https://icloud.example.test\n${line}`,
+      );
+      const { warnings } = await loadSettings({ configPath, env: {}, catalog });
+      return warnings.filter((w) => w.includes('http.oauth.approvals'));
+    };
+    for (const value of ['true', 'false', 'maybe', '', '[1]']) {
+      const warnings = await load(`    approvals: ${value}\n`);
+      expect(warnings, value).toHaveLength(1);
+      expect(warnings[0]).toMatch(/has no effect.*Remove it/);
+    }
+    expect(await load('')).toEqual([]);
+    // Only this key, a typo is still an error.
+    await expect(load('    approval: true\n')).rejects.toThrow(/approval/);
+  });
+
+  it('is written into no new file', () => {
+    const settings = validateSettings({
+      version: 1,
+      http: { oauth: { enabled: true, publicUrl: 'https://icloud.example.test' } },
+    });
+    expect(renderSettingsDocument(settings, catalog)).not.toContain('approvals');
   });
 });

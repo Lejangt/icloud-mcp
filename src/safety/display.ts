@@ -1,9 +1,8 @@
 import { INVISIBLE_CLASS } from './untrusted.js';
 
 /*
- * Text a person reads before deciding: confirmation questions and the
- * approval page, docs/architecture.md, "Untrusted content and prompt
- * injection", item 5. Whoever cannot read a question confirms it blind, so
+ * Text a person reads before deciding: confirmation questions,
+ * docs/architecture.md, "Untrusted content and prompt injection", item 5. Whoever cannot read a question confirms it blind, so
  * printable characters stay as they are. Everything that is invisible or
  * makes the text look like another one is shown as `\uXXXX`.
  *

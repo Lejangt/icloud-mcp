@@ -13,7 +13,6 @@ import {
 import { z } from 'zod';
 import type { ConfirmMode } from '../config/types.js';
 import { displayText, printableAscii } from '../safety/display.js';
-import type { ApprovalAccess } from './approvals.js';
 
 /**
  * Confirmation of destructive tools through MCP elicitation.
@@ -37,10 +36,10 @@ import type { ApprovalAccess } from './approvals.js';
  * `prepare`, which runs again in the answering call, so state pinned there
  * (the ETag of an event or contact) is covered by the binding as well.
  *
- * The state (and an approval on the page) also carries a digest of the
- * question. The server builds the question again before it acts on the answer
- * and refuses when it reads differently, so an answer never counts for
- * something the user did not see, also where no argument pins the state.
+ * The state also carries a digest of the question. The server builds the
+ * question again before it acts on the answer and refuses when it reads
+ * differently, so an answer never counts for something the user did not see,
+ * also where no argument pins the state.
  *
  * Every state carries a random nonce and is good for one answer: the first
  * answer that matches its binding uses it up, the nonce is remembered until
@@ -50,10 +49,12 @@ import type { ApprovalAccess } from './approvals.js';
  *
  * On 2026-07-28 connections clients show the question as one paragraph of at
  * most MAX_FORM_MESSAGE_CHARS characters and may cut the rest, so a longer
- * one is not asked there. That case, and a client without form elicitation,
- * goes to the approval page of the OAuth server when there is one
- * (src/server/approvals.ts). With a page, sessions of the 2025 era over HTTP
- * always go there, see usableCapabilities.
+ * one is asked in several forms of one result (questionParts), and the call
+ * runs only when every one of them is allowed. The state is sealed once for
+ * the whole question and holds the number of its parts. A client that cannot
+ * show a form is not asked: `auto` leaves the call to the tool approval of
+ * the client, `always` refuses it. See usableCapabilities for the sessions
+ * that count as such a client although they declare elicitation.
  */
 
 /**
@@ -61,16 +62,18 @@ import type { ApprovalAccess } from './approvals.js';
  * `why` feed the `confirmation` field of the audit record.
  */
 export type ConfirmDecision =
-  /** `shown` with `accepted`: the digest of the question the user answered, the caller compares it. */
-  | { kind: 'proceed'; via: 'not-needed' | 'accepted' | 'unavailable'; shown?: string | undefined }
-  | { kind: 'ask'; result: InputRequiredResult }
-  /** The caller creates an approval for the page and hands its link to the client. */
-  | { kind: 'page' }
+  /**
+   * With `accepted`, `shown` is the digest of the question the user answered
+   * and `parts` the number of forms it came in. The caller compares both.
+   */
   | {
-      kind: 'refuse';
-      message: string;
-      why: 'declined' | 'refused' | 'unavailable' | 'pending';
-    };
+      kind: 'proceed';
+      via: 'not-needed' | 'accepted' | 'unavailable';
+      shown?: string | undefined;
+      parts?: number | undefined;
+    }
+  | { kind: 'ask'; result: InputRequiredResult }
+  | { kind: 'refuse'; message: string; why: 'declined' | 'refused' | 'unavailable' };
 
 /**
  * Destructive calls delete data or open it to others, outbound calls send
@@ -102,8 +105,6 @@ export interface ConfirmRequest {
   capabilities: ClientCapabilities | undefined;
   /** The call came over protocol 2026-07-28, see MAX_FORM_MESSAGE_CHARS. */
   modern?: boolean;
-  /** The approval page for this principal, undefined when there is none. */
-  page?: ApprovalAccess | undefined;
   inputResponses: Record<string, unknown> | undefined;
   /** Binding of this call (confirmBinding of tool, account and arguments). */
   binding: string;
@@ -123,17 +124,26 @@ export interface ConfirmState {
   nonce: string;
   /** ConfirmBinder.digest of the question. */
   shown?: string;
+  /** Number of forms of the question, absent for one. */
+  parts?: number;
 }
 
 /** `used`: the state answered a call before. `full`: too many live states were used to track another. */
 export type ConsumeResult = 'ok' | 'used' | 'full';
 
 const CONFIRM_KEY = 'confirm';
-const PAGE_KEY = 'approve';
-/** Longest question on a 2026-07-28 connection, clients may cut a longer one. */
+/**
+ * Limits of Claude on 2026-07-28 connections
+ * (https://claude.com/docs/connectors/building/elicitation.md): characters of
+ * one message, questions in one result, and the size of that result, which
+ * must stay under 32 KiB. The last one leaves room for what the SDK adds.
+ */
 export const MAX_FORM_MESSAGE_CHARS = 4000;
+export const MAX_QUESTION_PARTS = 4;
+export const MAX_ASK_RESULT_BYTES = 30 * 1024;
 /** A question older than this is no longer accepted as an answer. */
 const STATE_TTL_SECONDS = 600;
+export const CONFIRM_TTL_MS = STATE_TTL_SECONDS * 1000;
 /**
  * Most used nonces remembered at once. Each is kept for STATE_TTL_SECONDS,
  * so this allows about 16 confirmed calls per second over ten minutes. When
@@ -178,18 +188,6 @@ export function supportsFormElicitation(caps: ClientCapabilities | undefined): b
   return elicitation.form !== undefined || elicitation.url === undefined;
 }
 
-/** The link of an approval as an elicitation, undefined when the client does not declare URL mode. */
-export function askWithLink(
-  caps: ClientCapabilities | undefined,
-  message: string,
-  url: string,
-): InputRequiredResult | undefined {
-  if (caps?.elicitation?.url === undefined) return undefined;
-  return inputRequired({
-    inputRequests: { [PAGE_KEY]: inputRequired.elicitUrl({ message, url }) },
-  });
-}
-
 /**
  * Longest target text, after escaping, that a confirmation question of a
  * destructive call carries. Values the call acts on are never cut in a
@@ -211,13 +209,6 @@ export const MAX_OUTBOUND_BODY_CHARS = 20000;
  * subject and attachment names.
  */
 export const MAX_OUTBOUND_TARGET_CHARS = MAX_OUTBOUND_BODY_CHARS + 12000;
-
-/**
- * Longest target text on the approval page of a call that sends nothing: a
- * list of 100 messages or the contacts of an import, which the page shows
- * line by line. The largest there is.
- */
-export const MAX_PAGE_TARGET_CHARS = 100_000;
 
 /** The longest target text a question of this kind shows in a form. */
 export function maxTargetChars(kind: ConfirmKind | undefined): number {
@@ -273,7 +264,8 @@ export const TEXT_LINE_PREFIX = '| ';
  */
 function escapeLines(text: string): string {
   // Too long for any question, the call is refused: no need to look at every character.
-  const show = text.length > MAX_PAGE_TARGET_CHARS ? printableAscii : displayText;
+  const most = MAX_OUTBOUND_TARGET_CHARS + MAX_OUTBOUND_BODY_CHARS;
+  const show = text.length > most ? printableAscii : displayText;
   return text.split('\n').map(show).join('\n');
 }
 
@@ -340,9 +332,14 @@ const QUESTION: Record<ConfirmKind, [what: string, effect: string]> = {
   read: ['Confirm read access', ' The client gets the result.'],
 };
 
-export function confirmMessage(
-  req: Pick<ConfirmRequest, 'tool' | 'account' | 'target' | 'kind' | 'reversible'>,
-): string {
+type QuestionOf = Pick<ConfirmRequest, 'tool' | 'account' | 'target' | 'kind' | 'reversible'>;
+
+export function confirmMessage(req: QuestionOf): string {
+  return renderQuestion(req).question;
+}
+
+/** `textAt`: where the lines of the text part start, they go on to the end of the question. */
+function renderQuestion(req: QuestionOf): { question: string; textAt?: number } {
   const rendered = req.target ? renderTarget(req.target) : undefined;
   const target = rendered ? `, target: ${rendered.line}` : '';
   const tool = printableAscii(req.tool);
@@ -352,19 +349,125 @@ export function confirmMessage(
   const [what, final] = QUESTION[kind];
   const effect = kind === 'destructive' && req.reversible === true ? '' : final;
   const question = `${what}: ${tool} on account "${account}"${target}.${effect} Run it?`;
-  return rendered?.text !== undefined ? `${question}\n\n${rendered.text}` : question;
+  if (rendered?.text === undefined) return { question };
+  // The first line of the text part is its label.
+  const start = question.length + 2;
+  return {
+    question: `${question}\n\n${rendered.text}`,
+    textAt: start + rendered.text.indexOf('\n') + 1,
+  };
 }
 
-/** The question as one paragraph, the way 2026-07-28 clients show it. Values hold no line breaks of their own. */
-function oneParagraph(message: string): string {
-  return message.replace(/\n+ */g, ' ');
+/**
+ * The question as one paragraph, the way 2026-07-28 clients show it, and
+ * where its lines start in it. Values hold no line breaks of their own.
+ */
+function oneParagraph(question: string): { flat: string; lines: { from: number; at: number }[] } {
+  let flat = '';
+  let last = 0;
+  const lines: { from: number; at: number }[] = [];
+  for (const match of question.matchAll(/\n+ */g)) {
+    flat += `${question.slice(last, match.index)} `;
+    last = match.index + match[0].length;
+    lines.push({ from: last, at: flat.length });
+  }
+  return { flat: flat + question.slice(last), lines };
 }
 
-/** What the approval page shows of a target, the same escaped text as in a question. */
-export function approvalContent(target: string | undefined): { summary?: string; text?: string } {
-  if (target === undefined) return {};
-  const { line, text } = renderTarget(target);
-  return { summary: line, ...(text !== undefined ? { text } : {}) };
+/** How far before the end of a full part a line, or else a word, is looked for to end it there. */
+const LINE_LOOKBACK = 400;
+const WORD_LOOKBACK = 100;
+
+/*
+ * How a part after the first goes on. Where it starts inside a line, a
+ * prefix stands before the rest of that line, so that words of a mail or of
+ * a name cannot pose as a new line of the server.
+ */
+const GOES_ON = {
+  text: `The text goes on, every line starts with "${TEXT_LINE_PREFIX}": `,
+  textInside: `The text goes on inside a line, every line starts with "${TEXT_LINE_PREFIX}": ${TEXT_LINE_PREFIX}`,
+  line: 'The question goes on: ',
+  lineInside:
+    `The question goes on in the middle of a line. What follows "${TEXT_LINE_PREFIX}" can be the rest of a ` +
+    `value of the part before, not words of the server: ${TEXT_LINE_PREFIX}`,
+};
+
+/**
+ * `at`, or the nearest place before it that splits neither a surrogate pair
+ * nor an escape (`\"`, `\\`, `\uXXXX`, the two of an escaped surrogate
+ * pair). The second half of a cut `\"` would read like the end of the quoted
+ * value it stands in. Goes back 12 characters at most.
+ */
+function wholeCharacters(text: string, at: number): number {
+  let to = at;
+  const isEscape = (from: number): boolean => /^\\u[0-9a-f]{4}$/.test(text.slice(from, from + 6));
+  for (let back = 1; back <= 5; back++) {
+    if (isEscape(at - back)) to = at - back;
+  }
+  if (/^(?:\\ud[89ab]..\\ud[c-f]..)$/.test(text.slice(to - 6, to + 6))) to -= 6;
+  // In a quoted value a backslash is doubled, so an odd one before the cut starts an escape.
+  let run = 0;
+  while (text[to - 1 - run] === '\\') run++;
+  if (run % 2 === 1) to -= 1;
+  return /^[\ud800-\udbff][\udc00-\udfff]/.test(text.slice(to - 1, to + 1)) ? to - 1 : to;
+}
+
+/**
+ * The messages of the forms a question is asked in: one as it is, and on
+ * 2026-07-28 connections one paragraph, or several parts when that is too
+ * long for a form. After its header and GOES_ON every part holds a piece of
+ * the paragraph, together they are exactly the paragraph. Undefined when it
+ * takes more than MAX_QUESTION_PARTS.
+ */
+export function questionParts(
+  req: QuestionOf & Pick<ConfirmRequest, 'modern'>,
+): string[] | undefined {
+  const { question, textAt } = renderQuestion(req);
+  if (!req.modern) return [question];
+  const { flat, lines } = oneParagraph(question);
+  if (flat.length <= MAX_FORM_MESSAGE_CHARS) return [flat];
+
+  const header = (part: number, of: number): string =>
+    `Part ${part} of ${of}, ${printableAscii(req.tool)} on account "${printableAscii(req.account)}". ` +
+    'It runs only when every part is allowed. ';
+  const longest = Math.max(...Object.values(GOES_ON).map((text) => text.length));
+  // The numbers have one digit each.
+  const room = MAX_FORM_MESSAGE_CHARS - header(1, MAX_QUESTION_PARTS).length - longest;
+  if (room <= LINE_LOOKBACK) return undefined;
+
+  const starts = new Set(lines.map((line) => line.at));
+  const textStart = lines.find((line) => line.from === textAt)?.at ?? Infinity;
+  const pieces: string[] = [];
+  let from = 0;
+  while (from < flat.length) {
+    if (pieces.length === MAX_QUESTION_PARTS) return undefined;
+    let to = from + room;
+    if (to >= flat.length) to = flat.length;
+    else {
+      const line = lines.findLast(({ at }) => at <= to)?.at ?? 0;
+      const word = flat.lastIndexOf(' ', to - 1) + 1;
+      if (line > to - LINE_LOOKBACK) to = line;
+      else if (word > to - WORD_LOOKBACK) to = word;
+      else to = wholeCharacters(flat, to);
+    }
+    const goesOn =
+      from >= textStart
+        ? starts.has(from)
+          ? GOES_ON.text
+          : GOES_ON.textInside
+        : starts.has(from)
+          ? GOES_ON.line
+          : GOES_ON.lineInside;
+    pieces.push((from === 0 ? '' : goesOn) + flat.slice(from, to));
+    from = to;
+  }
+  return pieces.map((piece, i) => header(i + 1, pieces.length) + piece);
+}
+
+/** Keys of the forms of a question with this many parts. */
+function partKeys(parts: number): string[] {
+  if (parts === 1) return [CONFIRM_KEY];
+  return Array.from({ length: parts }, (_, i) => `${CONFIRM_KEY}_${i + 1}`);
 }
 
 /** JSON with sorted object keys and without undefined values, so equal arguments give equal text. */
@@ -399,8 +502,8 @@ export interface ConfirmBinder {
   binding(tool: string, account: string, args: Record<string, unknown>, context?: unknown): string;
   /** Digest of a question (confirmMessage), to tell whether it still reads the same. */
   digest(question: string): string;
-  /** `shown` is the digest of the question the state goes out with. */
-  mint(binding: string, shown?: string): Promise<string>;
+  /** `shown` is the digest of the question the state goes out with, `parts` the number of its forms. */
+  mint(binding: string, shown?: string, parts?: number): Promise<string>;
   /** Pass as ServerOptions.requestState.verify. Throws on a bad, foreign or expired state. */
   verify(state: string, ctx: ServerContext): Promise<ConfirmState>;
   /** Marks a verified state as used. Answers `used` for a state used before. */
@@ -438,12 +541,13 @@ export function createConfirmBinder(now: () => number = Date.now): ConfirmBinder
       createHmac('sha256', bindingKey)
         .update(canonicalJson(['icloud-mcp.question.v1', question]))
         .digest('base64url'),
-    mint: (binding, shown) =>
+    mint: (binding, shown, parts = 1) =>
       codec.mint({
         v: 1,
         binding,
         nonce: randomBytes(16).toString('base64url'),
         ...(shown !== undefined ? { shown } : {}),
+        ...(parts > 1 ? { parts } : {}),
       }),
     verify: (state, ctx) => codec.verify(state, ctx),
     consume(state) {
@@ -451,7 +555,7 @@ export function createConfirmBinder(now: () => number = Date.now): ConfirmBinder
       prune(t);
       if (used.has(state.nonce)) return 'used';
       if (used.size >= MAX_USED_NONCES) return 'full';
-      used.set(state.nonce, t + STATE_TTL_SECONDS * 1000);
+      used.set(state.nonce, t + CONFIRM_TTL_MS);
       return 'ok';
     },
   };
@@ -459,10 +563,23 @@ export function createConfirmBinder(now: () => number = Date.now): ConfirmBinder
 
 function confirmState(state: unknown): ConfirmState | undefined {
   if (state === null || typeof state !== 'object') return undefined;
-  const { v, binding, nonce, shown } = state as Partial<ConfirmState>;
-  return v === 1 && typeof binding === 'string' && typeof nonce === 'string' && nonce.length > 0
-    ? { v, binding, nonce, ...(typeof shown === 'string' ? { shown } : {}) }
-    : undefined;
+  const { v, binding, nonce, shown, parts } = state as Partial<ConfirmState>;
+  if (v !== 1 || typeof binding !== 'string' || typeof nonce !== 'string' || nonce === '') {
+    return undefined;
+  }
+  if (
+    parts !== undefined &&
+    (!Number.isInteger(parts) || parts < 2 || parts > MAX_QUESTION_PARTS)
+  ) {
+    return undefined;
+  }
+  return {
+    v,
+    binding,
+    nonce,
+    ...(typeof shown === 'string' ? { shown } : {}),
+    ...(parts !== undefined ? { parts } : {}),
+  };
 }
 
 /** Whether the question the user answered reads like the one of the call that acts on it. */
@@ -484,49 +601,33 @@ function sameBinding(a: string, b: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
+/** Of the refusals of a call that needs a question nobody would see. */
+export const CANNOT_ASK = 'this MCP client or session cannot show questions';
+export const NEW_CHAT_HELPS = 'In Claude a new chat usually helps.';
+
+/** The forms of a question with its state, undefined when they are too large for one result. */
+function askResult(messages: string[], requestState: string): InputRequiredResult | undefined {
+  const keys = partKeys(messages.length);
+  const result = inputRequired({
+    inputRequests: Object.fromEntries(
+      messages.map((message, i) => [
+        keys[i]!,
+        inputRequired.elicit({ message, requestedSchema: DECISION_FORM }),
+      ]),
+    ),
+    requestState,
+  });
+  // The limit is one of 2026-07-28, where a single form is far below it. A session has no such limit.
+  const fits =
+    messages.length === 1 || Buffer.byteLength(JSON.stringify(result)) <= MAX_ASK_RESULT_BYTES;
+  return fits ? result : undefined;
+}
+
 export function decideConfirmation(req: ConfirmRequest): ConfirmDecision {
   if (req.mode === 'never') return { kind: 'proceed', via: 'not-needed' };
 
-  const form = supportsFormElicitation(req.capabilities);
-  const { page } = req;
   const nothing = req.kind === 'outbound' ? 'Nothing was sent' : 'Nothing was changed';
-  const answer = inputResponse(req.inputResponses, CONFIRM_KEY);
-  // A form answer decides on its own, a decision on the page must not override a decline.
-  const answered = form && answer.kind !== 'missing' && req.echoedState !== undefined;
-  if (page && !answered) {
-    const link = inputResponse(req.inputResponses, PAGE_KEY);
-    if (link.kind === 'elicit' && link.action === 'decline') {
-      page.withdraw(req.binding);
-      return {
-        kind: 'refuse',
-        why: 'declined',
-        message: `${req.tool} was not confirmed by the user. ${nothing}.`,
-      };
-    }
-    const approval = page.take(req.binding);
-    if (approval?.status === 'approved') {
-      return { kind: 'proceed', via: 'accepted', shown: approval.shown };
-    }
-    if (approval?.status === 'denied') {
-      return {
-        kind: 'refuse',
-        why: 'declined',
-        message: `${req.tool} was denied by the user on the approval page. ${nothing}.`,
-      };
-    }
-    if (approval) {
-      return {
-        kind: 'refuse',
-        why: 'pending',
-        message:
-          `${req.tool} is not approved yet. ${nothing}. The user must open ${approval.url} and approve it ` +
-          `until ${new Date(approval.expiresAt).toISOString()}. Call the tool again with exactly the same ` +
-          'arguments only after the user says that it is approved.',
-      };
-    }
-  }
-
-  if (!form && !page) {
+  if (!supportsFormElicitation(req.capabilities)) {
     // auto relies on the approval prompt of the client, always needs our own.
     if (req.mode === 'auto') return { kind: 'proceed', via: 'unavailable' };
     const outbound = req.kind === 'outbound';
@@ -538,10 +639,9 @@ export function decideConfirmation(req: ConfirmRequest): ConfirmDecision {
       why: 'unavailable',
       message:
         req.unavailableMessage ??
-        `${req.tool} needs user confirmation (${setting}) but this MCP client cannot ask ` +
-          `questions (no elicitation support). ${outbound ? 'Nothing was sent' : 'Nothing was changed'}. ` +
-          (outbound ? 'The user can send it from the Mail or Calendar app, use' : 'Use') +
-          ` a client with elicitation support, or the user can ${remedy}.`,
+        `${req.tool} needs user confirmation (${setting}) but ${CANNOT_ASK}. ${nothing}. ${NEW_CHAT_HELPS} ` +
+          (outbound ? 'The user can also send it from the Mail or Calendar app, use' : 'Or use') +
+          ` a client that shows questions, or the user can ${remedy}.`,
     };
   }
 
@@ -549,10 +649,9 @@ export function decideConfirmation(req: ConfirmRequest): ConfirmDecision {
     const rendered = renderTarget(req.target);
     const length = rendered.length;
     // The text part has its own limit (textPart), a destructive question gets room for it as well.
-    const inForm =
+    const max =
       maxTargetChars(req.kind) +
       (rendered.text !== undefined && req.kind !== 'outbound' ? MAX_OUTBOUND_BODY_CHARS : 0);
-    const max = page && req.kind !== 'outbound' ? Math.max(inForm, MAX_PAGE_TARGET_CHARS) : inForm;
     if (length > max) {
       return {
         kind: 'refuse',
@@ -562,40 +661,32 @@ export function decideConfirmation(req: ConfirmRequest): ConfirmDecision {
           `${max} are shown and nothing is cut. Nothing was changed. Call it with fewer items or shorter values.`,
       };
     }
-    if (page && length > inForm) return { kind: 'page' };
   }
 
-  if (!form) return { kind: 'page' };
-  const question = confirmMessage(req);
-  const message = req.modern ? oneParagraph(question) : question;
-  if (req.modern && message.length > MAX_FORM_MESSAGE_CHARS) {
-    if (page) return { kind: 'page' };
+  const messages = questionParts(req);
+  const result = messages && askResult(messages, req.newState);
+  if (!result) {
     return {
       kind: 'refuse',
       why: 'refused',
       message:
-        `${req.tool}: the confirmation question has ${message.length} characters, this client shows at ` +
-        `most ${MAX_FORM_MESSAGE_CHARS} and nothing is cut. ${nothing}. Call it with fewer items or shorter values.`,
+        `${req.tool}: the confirmation question has ${confirmMessage(req).length} characters, this client ` +
+        `shows at most ${MAX_QUESTION_PARTS} parts of ${MAX_FORM_MESSAGE_CHARS} characters and ` +
+        `${MAX_ASK_RESULT_BYTES / 1024} KiB, and nothing is cut. ${nothing}. Call it with fewer items or shorter values` +
+        (req.kind === 'outbound'
+          ? ', or the user can send it from the Mail or Calendar app.'
+          : '.'),
     };
   }
+  const ask: ConfirmDecision = { kind: 'ask', result };
 
-  const ask: ConfirmDecision = {
-    kind: 'ask',
-    result: inputRequired({
-      inputRequests: {
-        [CONFIRM_KEY]: inputRequired.elicit({
-          message,
-          requestedSchema: DECISION_FORM,
-        }),
-      },
-      requestState: req.newState,
-    }),
-  };
-
-  if (answer.kind === 'missing') return ask;
   // An answer without our state was never asked for in this flow: ignore it and ask.
   if (req.echoedState === undefined) return ask;
   const echoed = confirmState(req.echoedState);
+  // The number comes from the sealed state, the caller compares it with the question of this call.
+  const parts = echoed?.parts ?? 1;
+  const answers = partKeys(parts).map((key) => inputResponse(req.inputResponses, key));
+  if (answers.every((answer) => answer.kind === 'missing')) return ask;
   if (echoed === undefined || !sameBinding(echoed.binding, req.binding)) {
     return {
       kind: 'refuse',
@@ -620,13 +711,13 @@ export function decideConfirmation(req: ConfirmRequest): ConfirmDecision {
             'was changed. Try again later.',
     };
   }
-  if (
-    answer.kind === 'elicit' &&
-    answer.action === 'accept' &&
-    allowedContent.safeParse(answer.content).success
-  ) {
-    return { kind: 'proceed', via: 'accepted', shown: echoed.shown };
-  }
+  const allowed = answers.every(
+    (answer) =>
+      answer.kind === 'elicit' &&
+      answer.action === 'accept' &&
+      allowedContent.safeParse(answer.content).success,
+  );
+  if (allowed) return { kind: 'proceed', via: 'accepted', shown: echoed.shown, parts };
   return {
     kind: 'refuse',
     why: 'declined',
@@ -645,18 +736,18 @@ export function capabilitiesOf(
 }
 
 /**
- * The capabilities a confirmation may use. Claude shows neither forms nor
- * links on protocol 2025-11-25 and earlier, although it declares elicitation
- * there: the question stays unseen and the call hangs until it counts as
- * declined. So a session gets no elicitation while there is an approval page
- * and is answered like a client that cannot ask, with the link as text.
- * Without a page the form is the only way to ask, and it stays.
+ * The capabilities a confirmation may use. Claude signs in with OAuth and
+ * shows no forms in sessions of protocol 2025-11-25 and earlier, although it
+ * declares elicitation there: the question stays unseen and the call hangs
+ * until it counts as declined. So such a session of an OAuth grant is
+ * treated like a client that cannot ask. Other clients (static tokens,
+ * stdio) do show the form in a session and keep it.
  */
 export function usableCapabilities(
   declared: ClientCapabilities | undefined,
-  call: { page: boolean; session: boolean },
+  call: { session: boolean; oauthGrant: boolean },
 ): ClientCapabilities | undefined {
-  if (!call.page || !call.session || declared?.elicitation === undefined) return declared;
+  if (!call.session || !call.oauthGrant || declared?.elicitation === undefined) return declared;
   const rest = { ...declared };
   delete rest.elicitation;
   return rest;

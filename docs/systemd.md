@@ -69,7 +69,7 @@ table inet filter {
 }
 ```
 
-Narrow the DNS rules to the address of the own resolver when it is fixed. Apple changes its networks over time, so check the ranges when logins start failing. A reverse proxy or tunnel in front must let the paths `/approve/`, `/upload/` and `/download/` through, otherwise the approval page and the file and download links break.
+Narrow the DNS rules to the address of the own resolver when it is fixed. Apple changes its networks over time, so check the ranges when logins start failing. A reverse proxy or tunnel in front must let the paths `/upload/` and `/download/` through, otherwise the file and download links break.
 
 ## Checks
 

@@ -32,7 +32,6 @@ import {
 } from '../safety/session.js';
 import type { UntrustedStore } from '../safety/untrusted-state.js';
 import { secretFileProblem } from '../secrets/providers/file.js';
-import { type ApprovalAccess, type ApprovalStore, createApprovalStore } from './approvals.js';
 import { type ConfirmBinder, createConfirmBinder } from './confirm.js';
 import { addressKey, networkContains, parseCidr, type Network } from './ip.js';
 import { createRequestLimiter } from './oauth/limits.js';
@@ -88,8 +87,7 @@ import { createUploadStore, type UploadStore } from './uploads/store.js';
  * pass the same checks first. What a session carries for safety hangs on the
  * principal there (PrincipalState): the untrusted mark with the written
  * contacts, the outbound counters, and the keys and used nonces of the
- * confirmations. Sessions share those keys, so an approval on the page of
- * the OAuth server (src/server/approvals.ts) also survives a reconnect.
+ * confirmations.
  *
  * With a public URL and a state directory, PUT /upload/<token> takes files
  * for draft attachments (src/server/uploads/). It is checked after Host and
@@ -437,6 +435,8 @@ interface Principal {
    * and hash, so a new token under an old name gets none of its uploads.
    */
   owner: string;
+  /** Signed in with an access token of the OAuth server, not with a static token. */
+  oauthGrant: boolean;
 }
 
 const OAUTH_MARK = 'oauth:owner';
@@ -444,7 +444,6 @@ const OAUTH_MARK = 'oauth:owner';
 /** What outlives a single request of a principal, by Principal.owner. */
 interface PrincipalState {
   binder: ConfirmBinder;
-  approvals?: ApprovalAccess;
   /** Safety session of all requests without an MCP session. */
   safety: SafetySession;
   /** Serves protocol 2026-07-28 with a new McpServer per request. */
@@ -648,7 +647,6 @@ export async function startHttpServer(options: HttpServerOptions): Promise<Runni
   assertToolDefinitions(tools);
 
   let oauth: { service: OAuthService; routes: OAuthRoutes; profile: string } | undefined;
-  let approvals: ApprovalStore | undefined;
   if (oauthSettings) {
     const publicUrl = oauthSettings.publicUrl;
     if (publicUrl === undefined) throw new ConfigError('http.oauth.publicUrl is required');
@@ -674,32 +672,8 @@ export async function startHttpServer(options: HttpServerOptions): Promise<Runni
           `${service.issuer}/oauth/setup`,
       );
     }
-    if (oauthSettings.approvals) {
-      approvals = createApprovalStore({
-        publicUrl: service.issuer,
-        now,
-        available: () => {
-          try {
-            return service.ownerReady();
-          } catch {
-            // Fail closed: with a broken state the call waits for a page nobody can use yet.
-            return true;
-          }
-        },
-        record: ({ step, client, tool, account: alias, ref }) =>
-          record({
-            event: 'approval',
-            client,
-            account: alias,
-            tool,
-            result: step === 'created' || step === 'approved' ? 'ok' : 'refused',
-            detail: `${step} ref ${ref}`,
-          }),
-      });
-    }
     const routes = createOAuthRoutes({
       service,
-      ...(approvals ? { approvals } : {}),
       httpPath: httpSettings.path,
       profile: oauthSettings.profile,
       now,
@@ -831,19 +805,9 @@ export async function startHttpServer(options: HttpServerOptions): Promise<Runni
     return mark;
   };
 
-  /** The name the approval page shows for a principal: the OAuth client, or the static token. */
-  const clientLabel = (token: Principal): string => {
-    try {
-      const grant = oauth?.service.listGrants().find((g) => `oauth:${g.id}` === token.name);
-      return grant?.clientName ?? token.name;
-    } catch {
-      return token.name;
-    }
-  };
-
   const serverFor = (
     token: Principal,
-    state: Pick<PrincipalState, 'binder' | 'approvals'>,
+    binder: ConfirmBinder,
     safety: SafetySession,
     singleRequest: boolean,
   ): McpServer =>
@@ -858,9 +822,9 @@ export async function startHttpServer(options: HttpServerOptions): Promise<Runni
       outboundLimiter,
       transport: 'http',
       client: token.name,
-      binder: state.binder,
+      binder,
+      oauthGrant: token.oauthGrant,
       singleRequest,
-      ...(state.approvals ? { approvals: state.approvals } : {}),
       ...(uploads ? { uploads: uploads.store.accessFor(token.owner, uploads.publicUrl) } : {}),
       ...(downloads ? { downloads: downloads.store.accessFor(token, downloads.publicUrl) } : {}),
     });
@@ -870,23 +834,12 @@ export async function startHttpServer(options: HttpServerOptions): Promise<Runni
   const stateOf = (token: Principal): PrincipalState => {
     const existing = principalStates.get(token.owner);
     if (existing) return existing;
-    const shared = {
-      binder: createConfirmBinder(),
-      ...(approvals
-        ? {
-            approvals: approvals.accessFor({
-              owner: token.owner,
-              name: token.name,
-              label: () => clientLabel(token),
-            }),
-          }
-        : {}),
-    };
+    const binder = createConfirmBinder();
     const safety = createSafetySession(untrustedMarkOf(token.mark));
     const state: PrincipalState = {
-      ...shared,
+      binder,
       safety,
-      handler: createMcpHandler(() => serverFor(token, shared, safety, true), {
+      handler: createMcpHandler(() => serverFor(token, binder, safety, true), {
         legacy: 'reject',
         maxRequestBodySize: MAX_BODY_BYTES,
         // The message can quote the request, so it is escaped and cut.
@@ -1083,6 +1036,7 @@ export async function startHttpServer(options: HttpServerOptions): Promise<Runni
           profile: oauth.profile,
           mark: OAUTH_MARK,
           owner: `oauth:${check.grantId}`,
+          oauthGrant: true,
         };
       }
       authRefused(res, address, check.known ? 'expired' : 'unknown-oauth-token');
@@ -1113,6 +1067,7 @@ export async function startHttpServer(options: HttpServerOptions): Promise<Runni
       profile: entry.profile,
       mark: entry.name,
       owner: tokenOwner(entry),
+      oauthGrant: false,
     };
   };
 
@@ -1122,7 +1077,7 @@ export async function startHttpServer(options: HttpServerOptions): Promise<Runni
     parsedBody: unknown,
   ): Promise<{ response: Response; session?: Session }> => {
     const safety = createSafetySession(untrustedMarkOf(token.mark));
-    const server = serverFor(token, stateOf(token), safety, false);
+    const server = serverFor(token, stateOf(token).binder, safety, false);
     let session: Session | undefined;
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
@@ -1375,7 +1330,6 @@ export async function startHttpServer(options: HttpServerOptions): Promise<Runni
   const sweepEvery = options.sweepIntervalMs ?? Math.min(60_000, Math.max(1_000, idleMs / 4));
   const sweeper = setInterval(() => {
     void sweepIdleSessions();
-    approvals?.sweep();
     downloads?.store.sweep();
   }, sweepEvery);
   sweeper.unref();
@@ -1426,7 +1380,6 @@ export async function startHttpServer(options: HttpServerOptions): Promise<Runni
           ...[...sessions.values()].map((s) => closeSession(s)),
           ...[...principalStates.values()].map((s) => s.handler.close()),
         ]);
-        approvals?.clear();
         downloads?.store.clear();
         server.closeIdleConnections();
         // Streams end when their session closes, anything still open after a grace period is cut.

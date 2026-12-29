@@ -143,11 +143,8 @@ export interface OAuthSettings {
    * register themselves (RFC 7591).
    */
   registration: 'closed' | 'open';
-  /**
-   * Approval page: a call that needs a confirmation the client cannot show
-   * is approved by the owner on `<publicUrl>/approve/<id>`.
-   */
-  approvals: boolean;
+  /** Without effect since the approval page is gone. Older files have it, so it is still accepted. */
+  approvals?: unknown;
   /**
    * Networks (CIDR) that may use OAuth access tokens on the MCP path and
    * call the token endpoint. Empty means no restriction.

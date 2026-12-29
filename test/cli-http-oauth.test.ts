@@ -27,7 +27,6 @@ const OAUTH = {
   redirectUris: ['https://claude.ai/api/mcp/auth_callback'],
   registration: 'open' as const,
   apiNetworks: [] as string[],
-  approvals: true,
 };
 
 function writeSettings(oauth: Record<string, unknown> | undefined): void {
