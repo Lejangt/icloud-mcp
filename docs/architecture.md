@@ -130,8 +130,6 @@ src/
     oauth/
       service.ts        OAuth 2.1 logic: clients, codes with PKCE, grants, refresh rotation
       routes.ts         OAuth endpoints, setup, client and consent pages, CSRF, sign-in limits
-      approve-page.ts   approval page <publicUrl>/approve/<id> for confirmations the client cannot show
-      approve-texts.ts  texts of the approval page
       store.ts          oauth-state.json: owner, setup, clients, codes, grants (0600, lock file)
       redirects.ts      redirect URI allowlist
       totp.ts, password.ts, qr.ts, pages.ts, limits.ts
@@ -498,8 +496,8 @@ hosts stay on the list as well. HTTPS only, there is no plain HTTP mode.
 - `icloud_mailbox_mark_read` marks a snapshot of the unread messages taken
   for the question (`unreadPlan` in `src/tools/mail/triage-tools.ts`): the
   call marks only those, mail that arrives after the user was asked stays
-  unread and counts as `remaining`. The snapshot is good for 15 minutes
-  (`APPROVAL_TTL_MS` in `src/server/approvals.ts`).
+  unread and counts as `remaining`. The snapshot is good for 10 minutes
+  (`CONFIRM_TTL_MS` in `src/server/confirm.ts`).
 - System mailboxes (inbox, sent, drafts, trash, junk, archive, and any mailbox
   with a SPECIAL-USE flag) cannot be renamed or deleted (`refuseSpecial` in
   `src/tools/mail/access.ts`). Rename and delete are refused when a mailbox below
@@ -1124,10 +1122,10 @@ achieve and makes third party content recognizable as data.
      reminders or contacts, including objects this server created itself,
      but not `icloud_freebusy`, which returns only busy times and counts and
      sets no mark) must confirm outbound
-     actions through elicitation, or over the approval page in a session
-     of protocol 2025-11-25 and earlier while the page is on (such a
-     session never gets elicitation, see below). When the client cannot
-     ask and there is no page, the call is
+     actions through elicitation. A session of protocol 2025-11-25 and earlier
+     that is signed in with OAuth never gets elicitation (see below), so its
+     calls are refused. When the client cannot
+     ask, the call is
      refused with a message that explains why and how the user can send it
      themselves or change the setting.
    - The mark outlives the server process. It is kept per client (HTTP: the
@@ -1436,11 +1434,11 @@ Taken over from proxmox-ve-mcp with these changes:
 `confirmDestructive` and `safety.outbound.confirm`:
 
 - `auto`: ask through elicitation when the client supports it, otherwise
-  rely on the client's own tool approval. With the approval page on, a
-  session of protocol 2025-11-25 and earlier always gets the page link
-  instead of elicitation, because Claude shows no question there.
-- `always`: ask, refuse when the client cannot ask. With the approval
-  page on, the link is given instead of refusing.
+  rely on the client's own tool approval: the call runs without a question
+  from this server. A session of protocol 2025-11-25 and earlier that is
+  signed in with OAuth counts as a session that cannot ask, even when the
+  client declares elicitation, because Claude shows no question there.
+- `always`: ask, refuse when the client cannot ask, nothing is sent or changed.
 - `never`: no extra question.
 
 ## Audit log
@@ -1507,15 +1505,13 @@ Details of `src/server/http.ts`:
   extra dependency. Sessions use the older protocol era (initialize
   handshake, `Mcp-Session-Id`), requests naming `2026-07-28` get a fresh
   McpServer per request. Elicitation reaches the client on the SSE
-  stream of the tool call, but never in a session while the approval page
-  is on: such a session is answered like a client that cannot ask and
-  gets the link `<publicUrl>/approve/<id>` as a normal result, because
+  stream of the tool call. In a session of protocol 2025-11-25 and earlier
+  that is signed in with OAuth, the server treats the client as one that
+  cannot ask even when it declares elicitation, because
   Claude shows neither forms nor links there (measured 22 December 2026:
   an `icloud_mail_send` hung about 4 minutes and counted as declined).
-  The approval page (`<publicUrl>/approve/<id>`,
-  see "OAuth") decides the confirmations the client cannot show: the
-  client repeats the call, which matches by principal and binding, never
-  by an id the client sends.
+  Such a call is refused with `always` and runs without a question from
+  this server with `auto`.
 - Order of checks per request: Host, Origin, the upload and download
   links (handed to `src/server/uploads/route.ts`, see "Upload links",
   and `src/server/downloads/route.ts`), the OAuth paths (handed to
@@ -1792,23 +1788,20 @@ it. Static tokens keep working next to it.
   the same owner. An expired access token gets 401 with
   `error="invalid_token"` and does not count as a failed login, it is the
   normal signal to refresh.
-- Approval page: when the client cannot be asked (no form elicitation, or
-  the text is longer than 4000 characters), and always in a session of
-  protocol 2025-11-25 and earlier even when the client declares
-  elicitation, the confirmation goes to
-  `<publicUrl>/approve/<id>` (`src/server/approvals.ts`). Signing in
-  there takes the password and a TOTP code and sets the cookie
-  `__Host-icmcp-session` for at most 12 hours. An approval is good once
-  and for 15 minutes, bound to client, tool, account, arguments and the
+- Confirmations nobody can be asked about: when the client cannot be asked (no form elicitation), and always in a session of
+  protocol 2025-11-25 and earlier that is signed in with OAuth even when the client declares
+  elicitation, the call is refused with `always` (nothing is sent or changed) and runs
+  without a question from this server with `auto` (`src/server/confirm.ts`). A question over 4000
+  characters comes in up to 4 parts of at most 4000 characters each, at most 30 KiB together,
+  and the call runs only when every part is allowed. An answer is good once
+  and for 10 minutes, bound to tool, account, arguments and the
   digest of the shown text: the server builds the text again before it
   acts and refuses when it reads differently, after a recheck of the
-  audience or state it was confirmed for. At most 20 open approvals per
-  principal and 100 in total, everything lives in memory only and ends
-  with a restart, a new setup or `http oauth revoke --all`. Without a
-  signed-in owner there is no page, and the call is treated as if there
-  were none. The switch `http.oauth.approvals` (on by default) turns the
-  page off; with the page on, `auto` always asks there. A scheduled run
-  that needs a user only gets the link.
+  audience or state it was confirmed for. `/approve/...` answers 404, there is no page
+  cookie and no `approval` audit event any more. The switch `http.oauth.approvals`
+  has no effect: older settings files may still name it, the server loads them and warns,
+  and `icloud-mcp doctor` warns too. A scheduled run
+  that needs a user is refused with `always` and runs without a question with `auto`.
 - `http.oauth.apiNetworks` (CIDR list, empty means no restriction): OAuth
   access tokens on the MCP path and `/oauth/token` only from these
   networks, 403 otherwise, recorded without counting. The pages, the

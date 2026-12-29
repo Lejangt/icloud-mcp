@@ -61,11 +61,7 @@ of its own switches.
   it download one attachment once within 10 minutes. The links (as hashes)
   lie in memory only, nothing is stored on disk. The access of the
   requesting principal is checked again at the download.
-- **The approval page.** With `http.oauth` on, `<publicUrl>/approve/<id>`
-  decides confirmations the client cannot show. Signing in there takes the
-  password and a TOTP code. An approval is bound to client, tool, account,
-  arguments and the shown text, good once and for 15 minutes, kept in
-  memory only.
+- **Confirmations nobody can be asked about.** With `always` (the default), a call that needs a confirmation the client cannot show is refused, nothing is sent or changed. With `auto`, such a call runs without a question from this server, then only the tool approval of the client protects the call. The audit log records these calls with `confirmation: unavailable`.
 
 ### Who can attack, and how
 
@@ -91,7 +87,7 @@ of its own switches.
 - **Web pages in a browser.** Against the HTTP transport, a page can try DNS
   rebinding to reach the server on loopback, or send cross-origin requests.
 - **Anyone on the internet, when OAuth is on.** The OAuth endpoints and pages
-  are public, including the approval page. An attacker can register clients (with `registration: open`),
+  are public. An attacker can register clients (with `registration: open`),
   guess passwords, TOTP codes, setup and client codes and client secrets,
   replay a code seen elsewhere, send forged form posts, try to make the
   server send authorization codes to an address of their own, trigger the
@@ -121,7 +117,7 @@ Ways in:
 - a settings file, audit log or attachment directory that another local user
   can write
 - a browser page that calls the HTTP transport
-- the public OAuth endpoints and pages (`/oauth/*`, `/.well-known/*`), including the approval page (`/approve/<id>`)
+- the public OAuth endpoints and pages (`/oauth/*`, `/.well-known/*`)
 - the upload route (`PUT /upload/<token>`), when a public URL is set
 - the download route (`GET /download/<token>`), when a public URL is set
 - the network path to iCloud or to the HTTP transport
@@ -283,27 +279,22 @@ Then the confirmation:
 
 - `safety.outbound.confirm` (default `always`). With `always`, the server asks
   through elicitation when the client supports it, and refuses when the
-  client cannot ask, or gives the approval page link when the page is on
-  (default with `http.oauth`). With `auto`, the server asks when the client
-  supports it and otherwise relies on the client's own approval, unless the
-  approval page is on: then a client that cannot be asked waits there, and a
-  session of protocol 2025-11-25 and earlier always gets the page link instead
-  of elicitation. With `never`, it does not ask. A tool set to `ask` always
+  client cannot ask, nothing is sent. With `auto`, the server asks when the client
+  supports it and otherwise relies on the client's own approval: the call runs
+  without a question from this server. With `never`, it does not ask. A tool set to `ask` always
   asks, one set to `allow` never does except sharing or publishing a calendar,
   sending after third party content while `safety.outbound.confirmAfterUntrustedContent`
   is on, and changing or deleting an own draft the user edited, whatever this switch
-  says.
+  says. A session of protocol 2025-11-25 and earlier that is signed in with OAuth
+  counts as a session that cannot ask, even when the client declares elicitation.
 - A question is bound to the tool, the account, the exact arguments and the
   recipients, and to a digest of the shown text: before the call runs the
   text is built again and a call whose text reads differently is refused.
   Confirmations of calendar writes that reach other people are bound to the
-  calendar state they were checked for. An approval on the page is good
-  once and for 15 minutes.
+  calendar state they were checked for. An answer is good once and for 10 minutes.
 - `safety.outbound.confirmAfterUntrustedContent` (default `true`). After a
   client has received third party content, outbound actions must be confirmed
-  through elicitation, or over the approval page in a session of protocol
-  2025-11-25 and earlier while the page is on. When the client cannot ask
-  and there is no page, the call is refused, and the
+  through elicitation. When the client cannot ask, the call is refused, and the
   message says how the user can send it or change the setting.
 - A question is bound to the tool, the account, the exact arguments of the
   call and, for an outbound call, its recipients, and is good for one answer
@@ -763,7 +754,7 @@ capability limits, is the one that contains the damage.
 - **Do not approve everything automatically.** Do not set your MCP client to
   approve all calls of this server (auto approve, yolo or similar modes). When
   the client cannot answer a confirmation, `safety.outbound.confirm: auto` sends
-  without a question from this server. Without the approval page and without
+  without a question from this server. Without
   third party content in the last 24 hours, the client's approval is the only check left.
 - **Read every question.** A confirmation protects only when you check the
   recipients, the attachments and the body before you approve.
@@ -828,12 +819,12 @@ capability limits, is the one that contains the damage.
   mark.
 - Without elicitation, `safety.outbound.confirm: auto` (no longer the
   default) lets a send run on the client's approval alone, as long as the
-  client has not received third party content in the last 24 hours. After such content the send is refused. With
-  the approval page on, a client that cannot be asked gets a link instead,
-  and so does a session of protocol 2025-11-25 and earlier even when the
-  client declares elicitation, because Claude shows no question there.
-  A scheduled run only reports that link: the agent cannot approve for
-  the user.
+  client has not received third party content in the last 24 hours. After such content the send is refused. A
+  session of protocol 2025-11-25 and earlier that is signed in with OAuth
+  counts as a client that cannot ask even when it
+  declares elicitation, because Claude shows no question there.
+  In a scheduled run nobody answers a question: with `always` the call is refused,
+  with `auto` it runs on the client's approval alone.
 - HTML limits: HTML over 2000000 characters is not converted, and text is cut at
   1000000 characters. Above 1000 levels of tag nesting, or above a summed
   nesting cost of 20000000 or 200000 elements, the tags are stripped instead of
@@ -897,9 +888,8 @@ capability limits, is the one that contains the damage.
 - Free and busy times of other people cannot be read through iCloud, and the
   new Reminders app is not reachable over CalDAV.
 - When a client answers confirmation forms itself, the server cannot tell.
-  The approval page gives no protection there: the client is trusted. With
-  the page on this concerns only protocol 2026-07-28, older sessions never
-  get forms. A client that fills in defaults itself on `accept` counts as
+  The client is trusted: no question from this server protects against a client
+  that approves for the user. Sessions of protocol 2025-11-25 and earlier get no forms only when signed in with OAuth. With a static token and over stdio they still get forms, so this point applies there too. A client that fills in defaults itself on `accept` counts as
   yes: `accept` is consent under the MCP specification, and the server trusts
   the client to ask a human first, as before.
 - iCloud ignores `If-Match` on MOVE and on managed attachment actions. The

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { displayIdentifier, displayText, printableAscii } from '../src/safety/display.js';
-import { approvalContent, confirmMessage, textPart } from '../src/server/confirm.js';
+import { confirmMessage, textPart } from '../src/server/confirm.js';
 import { quote, quoteText } from '../src/tools/targets.js';
 
 /*
@@ -133,7 +133,7 @@ describe('displayIdentifier', () => {
   });
 });
 
-describe('questions and the approval page', () => {
+describe('questions', () => {
   const target =
     `to ${quote(`b${cp(0x43e)}b@example.com`)}; subject ${quoteText('Grüße "Q4" 🎉')}; ` +
     textPart('body', `Schöne Grüße\n${cp(0x202e)}Jörg`);
@@ -144,9 +144,6 @@ describe('questions and the approval page', () => {
       'to "b\\u043eb@example.com"; subject "Grüße \\"Q4\\" 🎉"; body below',
     );
     expect(message).toMatch(/\| Schöne Grüße\n\| \\u202eJörg$/);
-    const page = approvalContent(target);
-    expect(message).toContain(page.summary!);
-    expect(message.endsWith(page.text!)).toBe(true);
   });
 
   it('refuse a text that is too long before looking at its characters', () => {

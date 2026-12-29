@@ -159,7 +159,6 @@ describe('state file', () => {
         redirectUris: [...DEFAULT_REDIRECT_URIS],
         registration: 'open',
         apiNetworks: [],
-        approvals: true,
       },
       httpPath: '/mcp',
       store: createOAuthStore(file),
@@ -289,7 +288,6 @@ describe('state file', () => {
         redirectUris: [...DEFAULT_REDIRECT_URIS],
         registration: 'closed',
         apiNetworks: [],
-        approvals: true,
       },
       httpPath: '/mcp',
       store: createOAuthStore(file),
@@ -428,7 +426,6 @@ describe('settings schema for OAuth', () => {
       ],
       registration: 'closed',
       apiNetworks: [],
-      approvals: true,
     });
     expect(s.http.trustedProxies).toEqual([]);
   });

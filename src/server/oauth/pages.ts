@@ -23,11 +23,6 @@ body { margin: 0; font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", 
 main { max-width: 34rem; margin: 2rem auto; padding: 0 1rem; }
 section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 1.5rem; }
 h1 { font-size: 1.4rem; margin: 0 0 1rem; }
-h2 { font-size: 1.1rem; margin: 0 0 0.5rem; }
-dl { margin: 0 0 1rem; }
-dt { color: var(--muted); font-size: 0.9rem; }
-dd { margin: 0 0 0.5rem; overflow-wrap: anywhere; }
-pre { font: 0.9rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 0.75rem; margin: 0 0 1rem; }
 p { margin: 0 0 1rem; }
 .muted { color: var(--muted); font-size: 0.9rem; }
 .warn { color: var(--warn); }
@@ -42,9 +37,9 @@ code, .key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-b
 .qr svg { width: 240px; height: 240px; max-width: 100%; }
 `;
 
-export function frame(title: string, nonce: string, body: string, lang = 'en'): string {
+function frame(title: string, nonce: string, body: string): string {
   return `<!doctype html>
-<html lang="${esc(lang)}">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -63,11 +58,11 @@ ${body}
 `;
 }
 
-export function errorLine(message: string | undefined): string {
+function errorLine(message: string | undefined): string {
   return message === undefined ? '' : `<p class="error" role="alert">${esc(message)}</p>\n`;
 }
 
-export function hidden(fields: Record<string, string>): string {
+function hidden(fields: Record<string, string>): string {
   return Object.entries(fields)
     .map(([name, value]) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`)
     .join('\n');

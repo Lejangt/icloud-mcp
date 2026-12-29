@@ -42,7 +42,7 @@ Reading needs no confirmation. A fresh settings file is read-only.
 
 Each tool can be `off`, `ask` or `allow`, for example `icloud-mcp tools set icloud_mail_send ask`. Drafts the assistant created through the server and that you did not change run without a question by default. See [Change confirmation](docs/configuration.md#change-confirmation).
 
-Without a client that shows questions the call is refused, see [Change confirmation](docs/configuration.md#change-confirmation) for the OAuth approval page fallback and the over 4000 character case.
+Without a client that shows questions the call is refused, see [Change confirmation](docs/configuration.md#change-confirmation) for the over 4000 character case and for sessions that cannot show questions.
 
 ## Highlights
 
@@ -52,7 +52,7 @@ Without a client that shows questions the call is refused, see [Change confirmat
 - Per-tool levels (`off`, `ask`, `allow`) and confirmation of changes, deletions, outbound mail and invitations (`confirmChanges`, `confirmDestructive`, `safety.outbound.confirm`).
 - Several Apple accounts in one settings file, with a default account.
 - Two transports: stdio (default) and Streamable HTTP with one token per client.
-- Confirmations as questions directly in the chat, the approval page is only a fallback.
+- Confirmations as questions directly in the chat.
 - Events with attachments, contact photos, import and export of calendars and contacts, conversations across mailboxes, changes since a sync token, and calendar sharing and publishing (off unless enabled).
 - Setup assistant (`setup`), client snippets (`client-config`) and a check of the whole setup (`doctor`).
 
@@ -220,7 +220,7 @@ Details and examples: [docs/secrets.md](docs/secrets.md).
 
 - **Read-only by default:** `readOnly` is `true` when the key is missing. In read-only mode the write and destructive tools are not registered at all. `ICLOUD_MCP_READ_ONLY=1` forces read-only mode for every account.
 - **Allowlists:** calendars, mailboxes, mail senders and mail recipients are limited by patterns. A calendar outside `calendars.read` is not listed and cannot be reached by its id.
-- **Confirmation:** `confirmChanges`, `confirmDestructive` and `safety.outbound.confirm` are `always`, `auto` or `never`, default `always`. With `always`, the user is asked when the MCP client supports form elicitation, and a call is refused when the client cannot ask, or gets the approval page link when the page is on. With `auto`, the call runs without a question when the client cannot ask. A tool set to `ask` always asks, one set to `allow` never does except sharing or publishing a calendar, sending after third party content while `safety.outbound.confirmAfterUntrustedContent` is on, and changing or deleting an own draft the user edited. A session of protocol 2025-11-25 and earlier always gets the page link while the page is on, even when the client declares elicitation.
+- **Confirmation:** `confirmChanges`, `confirmDestructive` and `safety.outbound.confirm` are `always`, `auto` or `never`, default `always`. With `always`, the user is asked when the MCP client supports form elicitation, and a call is refused when the client cannot ask. With `auto`, the call runs without a question from this server when the client cannot ask, then only the tool approval of the client protects the call. A tool set to `ask` always asks, one set to `allow` never does except sharing or publishing a calendar, sending after third party content while `safety.outbound.confirmAfterUntrustedContent` is on, and changing or deleting an own draft the user edited. A session of protocol 2025-11-25 and earlier that is signed in with OAuth always counts as a session that cannot show questions, even when the client declares elicitation.
 - **Saved attachments:** `icloud_attachment_save` writes only into `attachments.downloadDir` and never overwrites. A file whose extension may run code or that Outlook blocks gets `.blocked` appended, also certificates, Outlook data files, old Office formats such as `doc` and `xls`, scripts and packages. Rename the file to open it, or set `attachments.keepDangerousExtensions` (see [docs/configuration.md](docs/configuration.md)).
 - **Outbound rules:** by default at most 10 outbound actions per account per hour and 20 recipients per message. Outbound attachments can only be read from `attachments.uploadDirs`, which is empty by default. Drafts can also carry attachments given as content in the call or copied from other messages of the account, without a confirmation, and refuse file names with an extension that can run code as well as web pages, SVG images, XML and mail messages. The draft tools change and delete only drafts this server created (kept as hashed Message-IDs in `own-drafts.json`, nothing is added to the draft), never the user's own, and store at most 30 drafts or 100 MiB per account and hour (`safety.drafts`). After a client has received third party content, outbound actions ask for confirmation for 24 hours (`confirmAfterUntrustedContent`).
 - **Third party content:** mail, invitations, shared calendars and contact notes are returned inside an `<untrusted-data>` envelope with a random boundary. Invisible characters are removed and hidden HTML is dropped. Heuristics for injected instructions only add a warning.
@@ -303,7 +303,7 @@ Open `https://icloud.example.com/oauth/setup` in a browser, enter the code (vali
 - A new setup code replaces password and authenticator app once its setup is finished, revokes every grant and removes the earlier clients with a secret.
 - For Claude Code with OAuth, add `http://localhost/*` to `http.oauth.redirectUris` and set `registration: open`, Claude Code registers itself. Only allow access on the consent page while you are connecting a client yourself.
 
-**Confirmations in claude.ai.** claude.ai shows confirmation forms and links only over protocol version 2026-07-28. With an older version there are no questions in the client, and confirmations run over the approval page instead.
+**Confirmations in claude.ai.** claude.ai shows confirmation forms and links only over protocol version 2026-07-28. With an older version there are no questions in the client: with `always` the call is refused, with `auto` it runs without a question from this server.
 
 **Files from a sandbox.** An agent that runs in a sandbox of its own, such as a Claude Code cloud environment, can attach files it built there without passing them as base64 through the tool call. `icloud_draft_upload` returns a one time link (`https://icloud.example.com/upload/<token>`, valid 15 minutes) and a `curl -T` command. The agent uploads the file with it and then passes the returned `uploadId` in `uploads` of `icloud_draft_create` or `icloud_draft_update`. One upload can go into several drafts for 24 hours, only through the same connector grant or token that asked for the link.
 

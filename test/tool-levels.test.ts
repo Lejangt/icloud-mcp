@@ -12,8 +12,6 @@ import type { ConfirmMode, Settings } from '../src/config/types.js';
 import { renderSettingsDocument, syncSettingsDocument } from '../src/config/write.js';
 import { createPolicy } from '../src/policy/policy.js';
 import { createSafetySession } from '../src/safety/session.js';
-import { createApprovalStore } from '../src/server/approvals.js';
-import { createConfirmBinder, MAX_PAGE_TARGET_CHARS } from '../src/server/confirm.js';
 import {
   type AnyToolDef,
   defineTool,
@@ -424,7 +422,9 @@ describe('the framework', () => {
       { icloud_test_open: 'allow' },
       { confirmChanges: 'never', confirmDestructive: 'never' },
     );
-    expect((await call(open, settings, 'cannot ask')).refused).toBe(true);
+    const unasked = await call(open, settings, 'cannot ask');
+    expect(unasked.refused).toBe(true);
+    expect(unasked.text).toContain('cannot show questions. Nothing was sent or changed. In Claude');
     expect((await call(open, settings, 'declines')).questions).toHaveLength(1);
     expect(runs).toBe(0);
   });
@@ -541,25 +541,14 @@ describe('questions about mail', () => {
   const message = (from: string, subject: string) =>
     Buffer.from(`From: ${from}\r\nTo: lab@icloud.com\r\nSubject: ${subject}\r\n\r\nHello\r\n`);
 
-  async function mail(
-    options: { page?: boolean; onAsk?: (store: FakeMailStore) => void; read?: string[] } = {},
-  ) {
+  async function mail(options: { onAsk?: (store: FakeMailStore) => void; read?: string[] } = {}) {
     const settings = fakeSettings(['lab']);
     if (options.read) settings.accounts.lab!.mailboxes = { read: ['**'], write: options.read };
     const store = new FakeMailStore();
-    const approvals = createApprovalStore({
-      publicUrl: 'https://icloud.example.test',
-      now: () => 1_000_000,
-      available: () => true,
-      record: () => undefined,
-    });
     const { server } = buildServer(mailTools, settings, {
       accounts: fakeAccounts(settings, {
         lab: fakeAccountClients('lab', { imap: async () => store }),
       }),
-      ...(options.page
-        ? { approvals: approvals.accessFor({ owner: 'o', name: 'n', label: () => 'Claude' }) }
-        : {}),
     });
     const h = await connect(server, {
       capabilities: elicitation,
@@ -568,60 +557,9 @@ describe('questions about mail', () => {
         return accept();
       },
     });
-    const idOf = (text: string) => /\/approve\/([A-Za-z0-9_-]{43})/.exec(text)![1]!;
     const last = () => String(h.incoming.at(-1)?.params.message);
-    return { h, store, approvals, idOf, last };
+    return { h, store, last };
   }
-
-  it('100 messages for the trash go over the approval page, each with sender and subject', async () => {
-    const { h, store, approvals, idOf } = await mail({ page: true });
-    const ids = Array.from({ length: 100 }, (_, i) =>
-      store.add(
-        'INBOX',
-        message(`sender${i}@example.org`, `Invoice number ${i} for the services of the last month`),
-      ),
-    );
-    const first = textOf(await h.callTool('icloud_message_trash', { ids }));
-    expect(first).toContain('was not run yet');
-    expect(h.incoming).toHaveLength(0);
-    expect(store.box('INBOX').messages).toHaveLength(100);
-
-    const view = approvals.view(idOf(first))!;
-    expect(view.kind).toBe('change');
-    const lines = view.summary!.split('\n');
-    expect(lines[0]).toBe(
-      'move to the trash "Deleted Messages": 100 message(s) in mailbox "INBOX":',
-    );
-    expect(lines).toHaveLength(101);
-    for (let i = 0; i < 100; i++) {
-      expect(lines[i + 1]).toBe(
-        `  ${i + 1}. from "sender${i}@example.org" subject "Invoice number ${i} for the services of the last month" (UID ${i + 1})`,
-      );
-    }
-    expect(view.summary!.length).toBeLessThan(MAX_PAGE_TARGET_CHARS);
-
-    // Not approved yet: nothing runs. Approved: once, for exactly these messages.
-    expect(textOf(await h.callTool('icloud_message_trash', { ids }))).toContain('not approved yet');
-    expect(approvals.decide(idOf(first), true)).toBe(true);
-    const other = await h.callTool('icloud_message_trash', { ids: ids.slice(1) });
-    expect(textOf(other)).toContain('was not run yet');
-    expect(store.box('INBOX').messages).toHaveLength(100);
-    expect((await h.callTool('icloud_message_trash', { ids })).isError).toBeUndefined();
-    expect(store.box('INBOX').messages).toHaveLength(0);
-    expect(store.box('Deleted Messages').messages).toHaveLength(100);
-  });
-
-  it('refuses the approved call when a message is gone since', async () => {
-    const { h, store, approvals, idOf } = await mail({ page: true });
-    const ids = [1, 2].map((i) => store.add('INBOX', message('a@example.org', `Mail ${i}`)));
-    const link = idOf(textOf(await h.callTool('icloud_message_trash', { ids })));
-    approvals.decide(link, true);
-    store.box('INBOX').messages.shift();
-    const r = await h.callTool('icloud_message_trash', { ids });
-    expect(r.isError).toBe(true);
-    expect(textOf(r)).toContain('no longer what the call would do');
-    expect(store.box('Deleted Messages').messages).toHaveLength(0);
-  });
 
   it('names source and target, flags and keywords, and quotes foreign text', async () => {
     const { h, store, last } = await mail();
@@ -676,75 +614,6 @@ describe('questions about mail', () => {
     expect(busy.store.flagChanges).toEqual([
       { mailbox: 'INBOX', uids: [1], change: { add: ['\\Seen'] } },
     ]);
-  });
-});
-
-describe('marking a mailbox as read over the approval page', () => {
-  const mail = (subject: string) =>
-    Buffer.from(`From: a@example.org\r\nSubject: ${subject}\r\n\r\nHello\r\n`);
-
-  async function page() {
-    const settings = fakeSettings(['lab']);
-    const store = new FakeMailStore();
-    const accounts = fakeAccounts(settings, {
-      lab: fakeAccountClients('lab', { imap: async () => store }),
-    });
-    const approvals = createApprovalStore({
-      publicUrl: 'https://icloud.example',
-      now: Date.now,
-      available: () => true,
-      record: () => undefined,
-    });
-    const access = approvals.accessFor({ owner: 'o', name: 'n', label: () => 'Client' });
-    const binder = createConfirmBinder();
-    /** Each call on a server of its own, as over HTTP. */
-    const mark = async (args: Record<string, unknown> = {}) => {
-      const { server } = buildServer(ALL_TOOLS, settings, { accounts, approvals: access, binder });
-      const h = await connect(server, { capabilities: {} });
-      const text = textOf(
-        await h.callTool('icloud_mailbox_mark_read', { mailbox: 'inbox', ...args }),
-      );
-      await h.close();
-      return { text, link: /approve\/([A-Za-z0-9_-]{43})/.exec(text)?.[1] };
-    };
-    return { store, approvals, mark };
-  }
-
-  it('finishes with one approval although mail keeps arriving, and marks only what was asked', async () => {
-    const { store, approvals, mark } = await page();
-    store.add('INBOX', mail('one'));
-    store.add('INBOX', mail('two'));
-    const first = await mark();
-    expect(approvals.view(first.link!)?.summary).toMatch(
-      /^mark 2 unread messages in mailbox "INBOX" as read, as looked up at 2\S+Z, mail that arrives later stays unread$/,
-    );
-    store.add('INBOX', mail('late'));
-    expect((await mark()).link).toBe(first.link);
-    // One the user read meanwhile does not end the approval.
-    store.box('INBOX').messages[0]!.flags.add('\\Seen');
-    store.add('INBOX', mail('later'));
-    expect(store.flagChanges).toEqual([]);
-    approvals.decide(first.link!, true);
-    expect(JSON.parse((await mark()).text)).toEqual({ mailbox: 'inbox', marked: 1, remaining: 2 });
-    expect(store.flagChanges.map((c) => c.uids)).toEqual([[2]]);
-
-    // Afterwards the rest is a new question.
-    const second = await mark();
-    expect(second.link).not.toBe(first.link);
-    expect(approvals.view(second.link!)?.summary).toContain('mark 2 unread messages');
-  });
-
-  it('an approval counts for its arguments only, and not for a mailbox that was replaced', async () => {
-    const { store, approvals, mark } = await page();
-    store.add('INBOX', mail('one'));
-    const first = await mark();
-    approvals.decide(first.link!, true);
-    expect((await mark({ before: '2030-01-01' })).link).not.toBe(first.link);
-    store.box('INBOX').uidValidity = '1700000001';
-    const again = await mark();
-    expect(again.link).toBeDefined();
-    expect(again.link).not.toBe(first.link);
-    expect(store.flagChanges).toEqual([]);
   });
 });
 

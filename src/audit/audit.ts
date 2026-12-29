@@ -37,11 +37,9 @@ export type AuditEvent =
   | 'oauth_token'
   | 'oauth_revoke'
   | 'oauth_client'
-  | 'approval'
   | 'upload'
   | 'download';
-export type AuditConfirmation =
-  'not-needed' | 'accepted' | 'declined' | 'refused' | 'unavailable' | 'pending';
+export type AuditConfirmation = 'not-needed' | 'accepted' | 'declined' | 'refused' | 'unavailable';
 
 /** Identifiers of what a call touched. No free text. */
 export interface AuditTarget {
@@ -119,7 +117,6 @@ const EVENTS = new Set<AuditEvent>([
   'oauth_token',
   'oauth_revoke',
   'oauth_client',
-  'approval',
   'upload',
   'download',
 ]);
@@ -129,7 +126,6 @@ const CONFIRMATIONS = new Set<AuditConfirmation>([
   'declined',
   'refused',
   'unavailable',
-  'pending',
 ]);
 const ACCESS = new Set(['read', 'write', 'destructive']);
 const RESULTS = new Set(['ok', 'error', 'refused']);

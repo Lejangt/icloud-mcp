@@ -355,9 +355,6 @@ export function createOAuthService(options: OAuthServiceOptions) {
   const deviceMac = (key: string, payload: string): string =>
     createHmac('sha256', Buffer.from(key, 'hex')).update(`device:${payload}`).digest('base64url');
 
-  /** Names the current device key without giving it away. */
-  const epochOf = (deviceKey: string): string => sha256(`icloud-mcp sign-in epoch\n${deviceKey}`);
-
   /** New access and refresh token for grant `id`, written into it. The refresh token before is replaced. */
   const issueTokens = (id: string, grant: GrantRecord, scope: string, t: number): TokenResponse => {
     const accessExpires = Math.min(t + accessMs, grantExpiresAt(grant));
@@ -867,26 +864,6 @@ export function createOAuthService(options: OAuthServiceOptions) {
         };
         return code;
       });
-    },
-
-    /**
-     * Checks password and TOTP code of the owner for the approval page.
-     * Answers the sign-in epoch the new page session belongs to, undefined
-     * when either is wrong.
-     */
-    signIn(password: string, totp: string): Promise<string | undefined> {
-      return withSignIn(password, totp, (state) =>
-        epochOf((state.deviceKey ??= randomBytes(32).toString('hex'))),
-      );
-    },
-
-    /**
-     * Changes with every setup and with revokeAll, like the device cookie.
-     * A page session of an earlier epoch is over.
-     */
-    signInEpoch(): string | undefined {
-      const key = store.read().deviceKey;
-      return key === undefined ? undefined : epochOf(key);
     },
 
     /* ------------------------------------------------------------ tokens */

@@ -383,6 +383,11 @@ export async function loadSettings(options: LoadSettingsOptions = {}): Promise<L
       );
     }
   }
+  if (settings.http.oauth?.approvals !== undefined) {
+    warnings.push(
+      'http.oauth.approvals has no effect, there is no approval page any more. Remove it from the settings file.',
+    );
+  }
   if (Object.keys(settings.accounts).length === 0) {
     warnings.push(`No accounts are configured. ${SETUP_HINT}`);
   }

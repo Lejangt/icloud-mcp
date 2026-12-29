@@ -391,7 +391,7 @@ describe('destructive confirmation', () => {
     const h = await connect(server, { capabilities: {} });
     const r = await h.callTool('icloud_thing_delete', { id: 100 });
     expect(r.isError).toBe(true);
-    expect(textOf(r)).toContain('cannot ask');
+    expect(textOf(r)).toContain('cannot show questions');
     expect(ran).toBe(false);
     expect(h.incoming).toHaveLength(0);
   });
@@ -419,7 +419,7 @@ describe('destructive confirmation', () => {
     const h = await connect(server, { capabilities: {} });
     const r = await h.callTool('icloud_thing_delete', { id: 7 });
     expect(r.isError).toBe(true);
-    expect(textOf(r)).toContain('cannot ask');
+    expect(textOf(r)).toContain('cannot show questions');
   });
 
   it('needsConfirmation puts a write tool under confirmDestructive for the flagged arguments', async () => {

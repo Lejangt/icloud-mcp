@@ -1,15 +1,7 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AuditEvent } from '../../audit/audit.js';
-import { type ApprovalStore, APPROVE_PATH_PATTERN } from '../approvals.js';
 import { addressKey } from '../ip.js';
-import {
-  type ApproveMessage,
-  approveMessagePage,
-  approvePage,
-  approveSignInPage,
-} from './approve-page.js';
-import { type ApproveLanguage, approveLanguage } from './approve-texts.js';
 import { createFailureLimiter, createGate, createRequestLimiter } from './limits.js';
 import {
   clientCodePage,
@@ -48,12 +40,6 @@ import { otpauthUri } from './totp.js';
  * key that lives in memory only (a restart invalidates open forms), plus the
  * Origin and Sec-Fetch-Site headers of the POST. Every page is sent with a
  * CSP without external sources, frame-ancestors 'none' and no-store.
- *
- * The approval page (`/approve/<id>`, src/server/approvals.ts) uses the same
- * sign-in with the same limits, and keeps the owner signed in with a session
- * cookie: random, stored as SHA-256 in memory, ended by PAGE_SESSION_MS, a
- * restart, a new setup and `http oauth revoke --all`. The cookie is only
- * good for that page, it opens neither the MCP path nor the consent.
  *
  * Limits, all per client address (IPv6 per /64, src/server/ip.ts):
  * - Failed sign-ins on the consent page count per address and globally,
@@ -98,10 +84,6 @@ export const TOKEN_BLOCK_MS = 15 * MINUTE;
 export const CLIENT_TOKEN_LIMIT = 300;
 export const CLIENT_TOKEN_WINDOW_MS = 15 * MINUTE;
 
-/** How long a sign-in on the approval page lasts. */
-export const PAGE_SESSION_MS = 12 * 60 * MINUTE;
-const MAX_PAGE_SESSIONS = 50;
-
 export interface OAuthRoutesOptions {
   service: OAuthService;
   httpPath: string;
@@ -113,8 +95,6 @@ export interface OAuthRoutesOptions {
   log(message: string): void;
   /** http.oauth.apiNetworks: whether the token endpoint accepts requests from `address`. */
   apiAllowed(address: string): boolean;
-  /** The approvals the page `/approve/<id>` decides, no page without them. */
-  approvals?: ApprovalStore;
 }
 
 export interface OAuthRoutes {
@@ -266,7 +246,6 @@ export function createOAuthRoutes(options: OAuthRoutesOptions): OAuthRoutes {
   const issuer = service.issuer;
   const secureCookie = issuer.startsWith('https:');
   const cookieName = secureCookie ? '__Host-icmcp-csrf' : 'icmcp-csrf';
-  const sessionCookieName = secureCookie ? '__Host-icmcp-session' : 'icmcp-session';
   const deviceCookieName = secureCookie ? '__Host-icmcp-device' : 'icmcp-device';
   const csrfKey = randomBytes(32);
   const prmPath = `/.well-known/oauth-protected-resource${options.httpPath}`;
@@ -274,7 +253,6 @@ export function createOAuthRoutes(options: OAuthRoutesOptions): OAuthRoutes {
   const serverHost = new URL(issuer).host;
 
   const authorizeLimit = createRequestLimiter(60, 15 * MINUTE, now);
-  const approveLimit = createRequestLimiter(120, 15 * MINUTE, now);
   const setupLimit = createRequestLimiter(30, 15 * MINUTE, now);
   const clientTokenLimit = createRequestLimiter(CLIENT_TOKEN_LIMIT, CLIENT_TOKEN_WINDOW_MS, now);
   const tokenFailures = createFailureLimiter({
@@ -462,35 +440,6 @@ export function createOAuthRoutes(options: OAuthRoutesOptions): OAuthRoutes {
     const expected = Buffer.from(csrfMac(cookie, purpose, issued, bind));
     const given = Buffer.from(match[2]!);
     return expected.length === given.length && timingSafeEqual(expected, given);
-  };
-
-  /** SHA-256 of the session cookie to its end and the sign-in epoch it belongs to. */
-  const pageSessions = new Map<string, { expiresAt: number; epoch: string }>();
-
-  const sessionKey = (value: string): string => createHash('sha256').update(value).digest('hex');
-
-  /** Set-Cookie value of a new page session. */
-  const newPageSession = (epoch: string): string => {
-    const t = now();
-    for (const [key, s] of pageSessions) if (s.expiresAt <= t) pageSessions.delete(key);
-    const oldest = pageSessions.keys().next().value;
-    if (pageSessions.size >= MAX_PAGE_SESSIONS && oldest !== undefined) pageSessions.delete(oldest);
-    const value = randomBytes(32).toString('base64url');
-    pageSessions.set(sessionKey(value), { expiresAt: t + PAGE_SESSION_MS, epoch });
-    const attributes = `Path=/; HttpOnly; SameSite=Lax; Max-Age=${PAGE_SESSION_MS / 1000}`;
-    return `${sessionCookieName}=${value}; ${attributes}${secureCookie ? '; Secure' : ''}`;
-  };
-
-  /** The key of the valid page session of the request. Throws when the state cannot be read. */
-  const pageSessionOf = (req: IncomingMessage): string | undefined => {
-    const value = namedCookie(req, sessionCookieName, /^[A-Za-z0-9_-]{43}$/);
-    if (value === undefined) return undefined;
-    const key = sessionKey(value);
-    const s = pageSessions.get(key);
-    if (!s) return undefined;
-    if (s.expiresAt > now() && s.epoch === service.signInEpoch()) return key;
-    pageSessions.delete(key);
-    return undefined;
   };
 
   const consentBind = (q: Record<string, string>): string[] =>
@@ -930,119 +879,6 @@ export function createOAuthRoutes(options: OAuthRoutesOptions): OAuthRoutes {
     });
   };
 
-  /** `/approve/<id>`: sign-in, then the content of the call with Approve and Deny. */
-  const approve = async (
-    req: IncomingMessage,
-    res: ServerResponse,
-    approvals: ApprovalStore,
-    id: string,
-    address: string,
-    key: string,
-    lang: ApproveLanguage,
-  ): Promise<void> => {
-    const path = `/approve/${id}`;
-    const message = (
-      status: number,
-      what: ApproveMessage,
-      headers: Record<string, string> = {},
-    ): void => page(res, status, (nonce) => approveMessagePage(nonce, lang, what), { headers });
-    const showSignIn = (status: number, failed = false): void => {
-      const cookie = ensureCookie(req);
-      const csrf = csrfToken(cookie.value, 'approve-sign-in', [id]);
-      page(res, status, (nonce) => approveSignInPage(nonce, lang, { path, csrf, failed }), {
-        headers: cookie.headers,
-      });
-    };
-    const back = (cookies: string[] = []): void => {
-      res.writeHead(303, {
-        ...BASE_HEADERS,
-        Location: path,
-        'Content-Length': '0',
-        ...(cookies.length > 0 ? { 'Set-Cookie': cookies } : {}),
-      });
-      res.end();
-    };
-
-    const limited = approveLimit.hit(key);
-    if (limited > 0) {
-      message(429, 'tooMany', { 'Retry-After': String(Math.ceil(limited / 1000)) });
-      return;
-    }
-    if (!service.ownerReady()) {
-      message(503, 'unavailable');
-      return;
-    }
-
-    if (req.method === 'GET') {
-      const session = pageSessionOf(req);
-      if (session === undefined) {
-        showSignIn(200);
-        return;
-      }
-      const approval = approvals.view(id);
-      if (approval?.status !== 'pending') {
-        message(approval ? 200 : 404, approval?.status ?? 'gone');
-        return;
-      }
-      const cookie = ensureCookie(req);
-      const csrf = csrfToken(cookie.value, 'approve', [id, session]);
-      page(res, 200, (nonce) => approvePage(nonce, lang, { path, csrf, approval, now: now() }), {
-        headers: cookie.headers,
-      });
-      return;
-    }
-
-    const body = await readParams(req, false);
-    // Browsers send Origin with every form POST, so here a missing one is refused too.
-    const csrfOk = (purpose: string, bind: string[]): boolean =>
-      req.headers.origin !== undefined && csrfValid(req, purpose, bind, body.csrf);
-
-    if (body.step === 'sign-in') {
-      if (!csrfOk('approve-sign-in', [id])) {
-        message(403, 'form');
-        return;
-      }
-      const device = knownDevice(req);
-      const blocked = loginBlocked(key, device);
-      if (blocked > 0) {
-        message(429, 'tooMany', { 'Retry-After': String(Math.ceil(blocked / 1000)) });
-        return;
-      }
-      const outcome = await passwordGate.run(() =>
-        service.signIn(body.password ?? '', body.totp ?? ''),
-      );
-      if (!outcome) {
-        message(503, 'busy');
-        return;
-      }
-      if (outcome.value === undefined) {
-        loginFailed('oauth_login', address, key, device);
-        showSignIn(401, true);
-        return;
-      }
-      record('oauth_login', 'ok', 'approval page');
-      back([newPageSession(outcome.value), deviceCookie()['Set-Cookie']]);
-      return;
-    }
-
-    const session = pageSessionOf(req);
-    if (session === undefined) {
-      showSignIn(401);
-      return;
-    }
-    if (!csrfOk('approve', [id, session])) {
-      message(403, 'form');
-      return;
-    }
-    if (body.decision !== 'approve' && body.decision !== 'deny') {
-      message(400, 'invalid');
-      return;
-    }
-    // The page after the redirect shows the state, also when the approval has ended meanwhile.
-    approvals.decide(id, body.decision === 'approve');
-    back();
-  };
-
   const register = async (
     req: IncomingMessage,
     res: ServerResponse,
@@ -1230,50 +1066,11 @@ export function createOAuthRoutes(options: OAuthRoutesOptions): OAuthRoutes {
     '/oauth/setup': { methods: ['GET', 'POST'], json: false },
   };
 
-  /** The id of an approval page path, undefined for every other path and without approvals. */
-  const approvalId = (pathname: string): string | undefined =>
-    options.approvals ? APPROVE_PATH_PATTERN.exec(pathname)?.[1] : undefined;
-
-  const handleApprove = async (
-    req: IncomingMessage,
-    res: ServerResponse,
-    approvals: ApprovalStore,
-    id: string,
-    address: string,
-  ): Promise<void> => {
-    if (req.method !== 'GET' && req.method !== 'POST') {
-      res.writeHead(405, { ...BASE_HEADERS, Allow: 'GET, POST', 'Content-Length': '0' });
-      res.end();
-      return;
-    }
-    const lang = approveLanguage(req.headers['accept-language']);
-    try {
-      await approve(req, res, approvals, id, address, addressKey(address), lang);
-    } catch (err) {
-      if (res.headersSent) {
-        res.end();
-        return;
-      }
-      if (err instanceof BodyError) {
-        if (err.status === 413) res.setHeader('Connection', 'close');
-        page(res, err.status, (nonce) => approveMessagePage(nonce, lang, 'invalid'));
-        return;
-      }
-      log(`oauth: request failed: ${err instanceof Error ? err.message : 'error'}`);
-      page(res, 503, (nonce) => approveMessagePage(nonce, lang, 'unavailable'));
-    }
-  };
-
   return {
     resourceMetadataUrl,
-    handles: (pathname) => Object.hasOwn(routes, pathname) || approvalId(pathname) !== undefined,
+    handles: (pathname) => Object.hasOwn(routes, pathname),
     originFree: (pathname) => Object.hasOwn(routes, pathname) && routes[pathname]!.json,
     async handle(req, res, url, address) {
-      const approval = approvalId(url.pathname);
-      if (approval !== undefined && options.approvals) {
-        await handleApprove(req, res, options.approvals, approval, address);
-        return;
-      }
       const route = routes[url.pathname]!;
       const method = req.method ?? '';
       if (!route.methods.includes(method)) {

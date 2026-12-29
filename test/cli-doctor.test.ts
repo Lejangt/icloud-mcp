@@ -78,6 +78,15 @@ function sent(id: string): Buffer {
 }
 
 describe('doctor', () => {
+  it('warns once about http.oauth.approvals, which has no effect any more', async () => {
+    write({
+      http: { oauth: { enabled: true, publicUrl: 'https://icloud.example.test', approvals: true } },
+    });
+    const t = doctor();
+    expect(await runDoctor([], t.ctx)).toBe(0);
+    expect(t.out().match(/http\.oauth\.approvals has no effect/g)).toHaveLength(1);
+  });
+
   it('passes a healthy setup and never prints the password', async () => {
     write();
     store.add('Sent Messages', sent('<a@icloud.com>'));
