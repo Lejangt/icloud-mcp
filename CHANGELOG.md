@@ -7,6 +7,17 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 Releases are cut with release-please: it keeps a release PR up to date, and
 merging it creates the tag and the GitHub release.
 
+## [0.3.0](https://github.com/Lejangt/icloud-mcp/compare/v0.2.1...v0.3.0) (2026-12-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* `always` refuses instead of linking to the removed page, `auto` runs the call. Lists the page alone could show of up to 100000 characters are refused. `http.oauth.approvals` has no effect and the key is only read for a warning at start and in `icloud-mcp doctor`, so remove it. Remove a proxy exception for `/approve/` too.
+
+### Features
+
+* remove approval page, confirm only in chat ([#6](https://github.com/Lejangt/icloud-mcp/issues/6)) ([45d53b8](https://github.com/Lejangt/icloud-mcp/commit/45d53b82bece4ed5c878047853108e743d79cfe1))
+
 ## [0.2.1](https://github.com/Lejangt/icloud-mcp/compare/v0.2.0...v0.2.1) (2026-12-23)
 
 
